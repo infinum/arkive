@@ -97,8 +97,7 @@ internal abstract class SelectShotsTask : DefaultTask() {
             moduleDir = moduleDir.get().asFile,
             excludedDirs = excludedDirs.files.toList(),
             extraFiles = extraFiles.files.toList(),
-            classpath = testClasspath.files.toList(),
-        )
+        ) + InputFingerprint.classpath(testClasspath.files.toList())
         pending.writeText(toJson(IncrementalState(config.get(), fingerprint, emptyMap())))
         if (forceFull.get()) {
             return Selection.All(forceFullReason.get())

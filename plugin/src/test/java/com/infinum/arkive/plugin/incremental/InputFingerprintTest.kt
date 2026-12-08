@@ -32,7 +32,6 @@ class InputFingerprintTest {
             moduleDir = module,
             excludedDirs = listOf(File(module, "build"), File(module, "src/test/snapshots")),
             extraFiles = emptyList(),
-            classpath = emptyList(),
         ).keys
 
         assertEquals(setOf("src/main/Card.kt"), keys)
@@ -43,24 +42,35 @@ class InputFingerprintTest {
         val module = folder.newFolder("module")
         val file = write(module, "src/Card.kt", "one")
 
-        val before = InputFingerprint.of(module, emptyList(), emptyList(), emptyList())
+        val before = InputFingerprint.of(module, emptyList(), emptyList())
         file.writeText("two")
-        val after = InputFingerprint.of(module, emptyList(), emptyList(), emptyList())
+        val after = InputFingerprint.of(module, emptyList(), emptyList())
 
         assertNotEquals(before.getValue("src/Card.kt"), after.getValue("src/Card.kt"))
         assertTrue(before.getValue("src/Card.kt").matches(Regex("[0-9a-f]{64}")))
     }
 
     @Test
-    fun classpathEntriesArePrefixed() {
-        val module = folder.newFolder("module")
-        val jar = write(folder.root, "libs/dep.jar", "jar")
+    fun classpathIsOneKeyThatIgnoresEntryPaths() {
+        val jar = write(folder.root, "cache-a/dep.jar", "jar")
+        val movedJar = write(folder.root, "cache-b/dep.jar", "jar")
         val dir = write(folder.root, "classes/a/B.class", "bytes").parentFile.parentFile
 
-        val keys = InputFingerprint.of(module, emptyList(), emptyList(), listOf(jar, dir)).keys
+        val before = InputFingerprint.classpath(listOf(jar, dir))
+        val moved = InputFingerprint.classpath(listOf(dir, movedJar))
 
-        assertTrue(keys.all { it.startsWith("classpath:") })
-        assertEquals(2, keys.size)
+        assertEquals(setOf("classpath:content"), before.keys)
+        assertEquals(before, moved)
+    }
+
+    @Test
+    fun classpathContentChangeChangesTheKey() {
+        val jar = write(folder.root, "libs/dep.jar", "one")
+
+        val before = InputFingerprint.classpath(listOf(jar))
+        jar.writeText("two")
+
+        assertNotEquals(before, InputFingerprint.classpath(listOf(jar)))
     }
 
     @Test
@@ -68,29 +78,29 @@ class InputFingerprintTest {
         val module = folder.newFolder("module")
         val extra = write(folder.root, "buildSrc/Card.kt", "x")
 
-        val keys = InputFingerprint.of(module, emptyList(), listOf(extra), emptyList()).keys
+        val keys = InputFingerprint.of(module, emptyList(), listOf(extra)).keys
 
         assertEquals(setOf("extra:buildSrc/Card.kt"), keys)
     }
 
     @Test
-    fun missingClasspathEntryIsOmitted() {
-        val module = folder.newFolder("module")
+    fun missingClasspathEntryIsIgnored() {
+        val jar = write(folder.root, "libs/dep.jar", "jar")
 
-        val keys = InputFingerprint.of(module, emptyList(), emptyList(), listOf(File(folder.root, "nope.jar"))).keys
-
-        assertFalse(keys.any { it.startsWith("classpath:") })
+        assertEquals(
+            InputFingerprint.classpath(listOf(jar)),
+            InputFingerprint.classpath(listOf(jar, File(folder.root, "nope.jar"))),
+        )
     }
 
     @Test
     fun classpathDirectoryHashChangesWithContents() {
-        val module = folder.newFolder("module")
         val dir = folder.newFolder("classes")
         val file = write(dir, "A.class", "1")
 
-        val before = InputFingerprint.of(module, emptyList(), emptyList(), listOf(dir))
+        val before = InputFingerprint.classpath(listOf(dir))
         file.writeText("2")
-        val after = InputFingerprint.of(module, emptyList(), emptyList(), listOf(dir))
+        val after = InputFingerprint.classpath(listOf(dir))
 
         assertNotEquals(before.values.single(), after.values.single())
     }

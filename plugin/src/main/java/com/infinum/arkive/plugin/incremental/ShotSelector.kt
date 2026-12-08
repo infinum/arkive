@@ -11,8 +11,7 @@ internal sealed interface Selection {
 
 internal object ShotSelector {
 
-    private const val EXTRA_PREFIX = "extra:"
-    private const val CLASSPATH_PREFIX = "classpath:"
+    private val UNATTRIBUTABLE_PREFIXES = listOf(InputFingerprint.EXTRA_PREFIX, InputFingerprint.CLASSPATH_KEY)
     private const val KOTLIN_EXTENSION = ".kt"
 
     fun select(
@@ -40,8 +39,7 @@ internal object ShotSelector {
     }
 
     private fun isAttributable(key: String, attributable: Set<String>): Boolean =
-        !key.startsWith(EXTRA_PREFIX) &&
-            !key.startsWith(CLASSPATH_PREFIX) &&
+        UNATTRIBUTABLE_PREFIXES.none(key::startsWith) &&
             key.endsWith(KOTLIN_EXTENSION) &&
             File(key).name in attributable
 }

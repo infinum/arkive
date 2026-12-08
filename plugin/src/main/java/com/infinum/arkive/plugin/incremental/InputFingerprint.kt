@@ -5,16 +5,16 @@ import java.security.MessageDigest
 
 internal object InputFingerprint {
 
-    private const val EXTRA_PREFIX = "extra:"
-    private const val CLASSPATH_PREFIX = "classpath:"
+    const val EXTRA_PREFIX = "extra:"
+    const val CLASSPATH_KEY = "classpath:content"
     private const val BUFFER_SIZE = 8192
+    private const val ALGORITHM = "SHA-256"
 
     @Suppress("FunctionMinLength")
     fun of(
         moduleDir: File,
         excludedDirs: List<File>,
         extraFiles: List<File>,
-        classpath: List<File>,
     ): Map<String, String> {
         val excluded = excludedDirs.map { it.absoluteFile.normalize() }
         val result = sortedMapOf<String, String>()
@@ -26,10 +26,16 @@ internal object InputFingerprint {
         extraFiles.filter { it.isFile }.forEach { file ->
             result[EXTRA_PREFIX + relative(file, extraBase)] = hash(file)
         }
-        classpath.filter { it.exists() }.forEach { entry ->
-            result[CLASSPATH_PREFIX + entry.absoluteFile.invariantSeparatorsPath] = hashEntry(entry)
-        }
         return result
+    }
+
+    fun classpath(entries: List<File>): Map<String, String> {
+        val digest = MessageDigest.getInstance(ALGORITHM)
+        entries.filter { it.exists() }.map(::hashEntry).sorted().forEach { hash ->
+            digest.update(hash.toByteArray())
+            digest.update(0)
+        }
+        return mapOf(CLASSPATH_KEY to digest.digest().toHex())
     }
 
     private fun relative(file: File, base: File): String =
@@ -47,7 +53,7 @@ internal object InputFingerprint {
         if (entry.isFile) {
             return hash(entry)
         }
-        val digest = MessageDigest.getInstance("SHA-256")
+        val digest = MessageDigest.getInstance(ALGORITHM)
         entry.walkTopDown().filter { it.isFile }
             .sortedBy { relative(it, entry) }
             .forEach { file ->
@@ -60,7 +66,7 @@ internal object InputFingerprint {
     }
 
     private fun hash(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
+        val digest = MessageDigest.getInstance(ALGORITHM)
         file.inputStream().use { input ->
             val buffer = ByteArray(BUFFER_SIZE)
             var read = input.read(buffer)

@@ -13,7 +13,7 @@ class ShotSelectorTest {
         "src/main/Screen.kt" to "2",
         "src/main/Other.kt" to "3",
         "src/main/res/values/strings.xml" to "4",
-        "classpath:/x.jar" to "5",
+        "classpath:content" to "5",
     )
 
     private val previous = IncrementalState(
@@ -68,8 +68,8 @@ class ShotSelectorTest {
 
     @Test
     fun classpathChangeSelectsAll() {
-        val current = fingerprint + ("classpath:/x.jar" to "changed")
-        assertEquals(Selection.All("classpath:/x.jar changed"), select(current))
+        val current = fingerprint + ("classpath:content" to "changed")
+        assertEquals(Selection.All("classpath:content changed"), select(current))
     }
 
     @Test
@@ -83,8 +83,8 @@ class ShotSelectorTest {
     fun reasonNamesFirstSortedUnattributableKey() {
         val current = fingerprint +
             ("src/main/res/values/strings.xml" to "changed") +
-            ("classpath:/x.jar" to "changed") +
+            ("classpath:content" to "changed") +
             ("src/main/Card.kt" to "changed")
-        assertEquals(Selection.All("classpath:/x.jar changed"), select(current))
+        assertEquals(Selection.All("classpath:content changed"), select(current))
     }
 }
