@@ -32,6 +32,7 @@ class InputFingerprintTest {
             moduleDir = module,
             excludedDirs = listOf(File(module, "build"), File(module, "src/test/snapshots")),
             extraFiles = emptyList(),
+            extraBase = folder.root,
             dependencies = emptyList(),
         ).keys
 
@@ -43,9 +44,9 @@ class InputFingerprintTest {
         val module = folder.newFolder("module")
         val file = write(module, "src/Card.kt", "one")
 
-        val before = InputFingerprint.of(module, emptyList(), emptyList(), emptyList())
+        val before = InputFingerprint.of(module, emptyList(), emptyList(), folder.root, emptyList())
         file.writeText("two")
-        val after = InputFingerprint.of(module, emptyList(), emptyList(), emptyList())
+        val after = InputFingerprint.of(module, emptyList(), emptyList(), folder.root, emptyList())
 
         assertNotEquals(before.getValue("src/Card.kt"), after.getValue("src/Card.kt"))
         assertTrue(before.getValue("src/Card.kt").matches(Regex("[0-9a-f]{64}")))
@@ -75,13 +76,15 @@ class InputFingerprintTest {
     }
 
     @Test
-    fun extraFilesAreKeyedRelativeToModuleParent() {
-        val module = folder.newFolder("module")
-        val extra = write(folder.root, "buildSrc/Card.kt", "x")
+    fun extraFilesAreKeyedRelativeToTheirBase() {
+        val module = folder.newFolder("root", "app")
+        val root = module.parentFile
+        val extra = write(root, "buildSrc/Card.kt", "x")
+        val included = write(folder.root, "convention/Android.kt", "x")
 
-        val keys = InputFingerprint.of(module, emptyList(), listOf(extra), emptyList()).keys
+        val keys = InputFingerprint.of(module, emptyList(), listOf(extra, included), root, emptyList()).keys
 
-        assertEquals(setOf("extra:buildSrc/Card.kt"), keys)
+        assertEquals(setOf("extra:../convention/Android.kt", "extra:buildSrc/Card.kt"), keys)
     }
 
     @Test
@@ -94,7 +97,7 @@ class InputFingerprintTest {
         write(lib, "inner/src/main/Inner.kt", "x")
         val tree = ProjectTree(":lib", lib, listOf(File(lib, "build"), File(lib, "inner")))
 
-        val keys = InputFingerprint.of(module, emptyList(), emptyList(), listOf(tree)).keys
+        val keys = InputFingerprint.of(module, emptyList(), emptyList(), folder.root, listOf(tree)).keys
 
         assertEquals(setOf("project::lib/src/main/res/values/colors.xml"), keys)
     }
@@ -106,10 +109,10 @@ class InputFingerprintTest {
         val colors = write(lib, "src/main/res/values/colors.xml", "red")
         val tree = listOf(ProjectTree(":lib", lib, emptyList()))
 
-        val before = InputFingerprint.of(module, emptyList(), emptyList(), tree)
+        val before = InputFingerprint.of(module, emptyList(), emptyList(), folder.root, tree)
         colors.writeText("blue")
 
-        assertNotEquals(before, InputFingerprint.of(module, emptyList(), emptyList(), tree))
+        assertNotEquals(before, InputFingerprint.of(module, emptyList(), emptyList(), folder.root, tree))
     }
 
     @Test

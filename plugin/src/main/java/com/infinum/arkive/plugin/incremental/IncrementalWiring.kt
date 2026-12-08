@@ -28,16 +28,6 @@ internal object IncrementalWiring {
     private const val SKIP_FILE = "skip.txt"
     private const val SOURCE_FILES = "arkive/source_files.json"
 
-    private val ROOT_FILES = listOf(
-        "gradle/libs.versions.toml",
-        "gradle.properties",
-        "build.gradle",
-        "build.gradle.kts",
-        "settings.gradle",
-        "settings.gradle.kts",
-    )
-    private val ROOT_BUILD_LOGIC_DIRS = listOf("buildSrc", "build-logic")
-    private val BUILD_LOGIC_EXCLUDES = listOf("**/build/**", "**/.*/**")
     private val FULL_RUN_TASKS = listOf("check", "build", "test")
 
     fun selectTaskName(variant: String): String = "${SelectShotsTask.NAME}${variant.capFirst}"
@@ -78,7 +68,7 @@ internal object IncrementalWiring {
             task.projectPath.set(project.path)
             task.moduleDir.set(project.layout.projectDirectory)
             task.excludedDirs.from(buildDirectory, project.layout.projectDirectory.dir(adapter.snapshotsPath()))
-            task.extraFiles.from(rootBuildInputs(project))
+            task.rootDir.set(project.rootDir)
             task.sourcesFile.set(variantDir.map { it.file(FingerprintSourcesTask.FILE) })
         }
         val selectTask = project.tasks.register(selectTaskName(variant), SelectShotsTask::class.java) { task ->
@@ -135,6 +125,7 @@ internal object IncrementalWiring {
         task.excludedDirs.from(ProjectTrees.nestedProjectDirs(project.projectDir, projects.map { it.projectDir }))
         task.projectDirs.set(projects.associate { it.path to it.projectDir })
         task.buildDirs.from(projects.map { it.layout.buildDirectory.get().asFile })
+        task.includedBuildDirs.from(project.gradle.includedBuilds.map { it.projectDir })
         project.configurations.findByName(adapter.testRuntimeClasspathName(variant))?.let { configuration ->
             task.dependencyGraph.set(configuration.incoming.resolutionResult.rootComponent)
         }
@@ -168,15 +159,6 @@ internal object IncrementalWiring {
             previewThemes = extension.previewThemes.get(),
             version = ArkiveVersion.current,
         )
-
-    private fun rootBuildInputs(project: Project): List<Any> {
-        val rootDir = project.rootDir
-        val files = ROOT_FILES.map(rootDir::resolve)
-        val buildLogic = ROOT_BUILD_LOGIC_DIRS.map { dir ->
-            project.fileTree(rootDir.resolve(dir)) { tree -> tree.exclude(BUILD_LOGIC_EXCLUDES) }
-        }
-        return files + buildLogic
-    }
 
     private fun testClasspathOutsideBuildDir(project: Project, testTaskName: String): FileCollection {
         val buildDir = project.layout.buildDirectory.get().asFile

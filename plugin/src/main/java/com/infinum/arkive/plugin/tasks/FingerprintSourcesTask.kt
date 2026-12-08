@@ -1,6 +1,7 @@
 package com.infinum.arkive.plugin.tasks
 
 import com.infinum.arkive.metadata.toJson
+import com.infinum.arkive.plugin.incremental.BuildLogic
 import com.infinum.arkive.plugin.incremental.InputFingerprint
 import com.infinum.arkive.plugin.incremental.ProjectTree
 import com.infinum.arkive.plugin.incremental.ProjectTrees
@@ -36,7 +37,10 @@ internal abstract class FingerprintSourcesTask : DefaultTask() {
     abstract val excludedDirs: ConfigurableFileCollection
 
     @get:Internal
-    abstract val extraFiles: ConfigurableFileCollection
+    abstract val rootDir: DirectoryProperty
+
+    @get:Internal
+    abstract val includedBuildDirs: ConfigurableFileCollection
 
     @get:Internal
     abstract val projectDirs: MapProperty<String, File>
@@ -68,10 +72,12 @@ internal abstract class FingerprintSourcesTask : DefaultTask() {
 
     private fun hashSources(): Map<String, String>? =
         try {
+            val root = rootDir.get().asFile
             InputFingerprint.of(
                 moduleDir = moduleDir.get().asFile,
                 excludedDirs = excludedDirs.files.toList(),
-                extraFiles = extraFiles.files.toList(),
+                extraFiles = BuildLogic.files(root, includedBuildDirs.files),
+                extraBase = root,
                 dependencies = dependencies(),
             )
         } catch (e: IOException) {

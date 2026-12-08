@@ -16,11 +16,11 @@ internal object InputFingerprint {
         moduleDir: File,
         excludedDirs: List<File>,
         extraFiles: List<File>,
+        extraBase: File,
         dependencies: List<ProjectTree>,
     ): Map<String, String> {
         val result = sortedMapOf<String, String>()
         walk(moduleDir, excludedDirs).forEach { result[relative(it, moduleDir)] = hash(it) }
-        val extraBase = moduleDir.absoluteFile.parentFile
         extraFiles.filter { it.isFile }.forEach { file ->
             result[EXTRA_PREFIX + relative(file, extraBase)] = hash(file)
         }
