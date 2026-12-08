@@ -193,6 +193,7 @@ arkive {
     enablePreviewParameters.set(true)    // expand @PreviewParameter values (default true)
     designFileKey.set("AbC123")          // your Figma file key — enables per-component Figma links
     snapshotRetention.set(SnapshotRetention.NONE) // see Snapshot testing below
+    incrementalRecording.set(true)       // re-record only what changed (default false)
     engine(Roborazzi) {                  // REQUIRED — every module picks its engine (see Engines)
         device.set("w1280dp-h800dp-mdpi") // the device snapshots render on, as Robolectric
                                           // qualifiers (default: a Pixel-6-class phone)
@@ -422,6 +423,40 @@ arkive {
     uiTree.set(false)
 }
 ```
+
+### Incremental recording
+
+On a big module, recording every preview takes a while. With incremental recording on,
+`generateShowcase<Variant>` re-records only the components whose code changed since the
+last successful recording and keeps the rest of the previous showcase:
+
+```kotlin
+arkive {
+    incrementalRecording.set(true)   // default false
+}
+```
+
+It needs `uiTree` (on by default): each UI tree lists the module's source files the
+component rendered. Arkive hashes the module's files, the root build files and the test
+classpath on every run. When the only changed files are `.kt` files whose non-private
+top-level declarations are all plain `@Composable` functions, it re-records the
+components whose trees list those files, and keeps the rest. New previews, `@ArkiveView`s
+and components without a tree are always recorded.
+
+It records everything when:
+
+- there is no previous state (the first run, or after `clean`);
+- the configuration changed: variant, engine, device, test application, themes,
+  `enableVariants`, `enablePreviewParameters` or the Arkive version;
+- a changed or removed file can't be traced through the trees, such as a theme file with
+  `val Primary = Color(…)`, a resource, a build script or a dependency;
+- `check`, `build` or `test` run in the same invocation;
+- `uiTree` is off (it warns).
+
+Each run logs what it decided, e.g.
+`Arkive: incremental recording — 31 component(s) kept, re-recording the rest`.
+`verifyShowcase<Variant>` always verifies everything. To force a full recording, delete
+`build/arkive/incremental/`.
 
 ## Snapshot testing
 

@@ -55,10 +55,12 @@ theirs to move independently.
   (see "Public API tracking")
 - Single test: `./gradlew :composeUtils:testDebugUnitTest --tests '*UiTreeJsonTest'` (or
   `:plugin:test --tests 'ShowcaseGeneratorImplTest'`). Unit suites: composeUtils' uitree
-  core (JSON, pruning, assembly, attribution, semantics mapping, interop, session),
-  processor (`ComposeRunnerSpecTest`, `ModulePackagesTest`), testprocessor (`ViewHostTest`),
-  metadata (`ShowcaseJsonCompatibilityTest`), plugin (`ShowcaseGeneratorImplTest`,
-  `UiTreeGrabberTest`)
+  core (JSON, pruning, assembly, attribution, semantics mapping, interop, session) and
+  `ArkiveShotSelectionTest`, processor (`ComposeRunnerSpecTest`, `ModulePackagesTest`,
+  `SourceFileClassifierTest`), testprocessor (`ViewHostTest`), metadata
+  (`ShowcaseJsonCompatibilityTest`, `IncrementalJsonTest`), plugin
+  (`ShowcaseGeneratorImplTest`, `UiTreeGrabberTest`, `InputFingerprintTest`,
+  `ShotSelectorTest`, `ShotSelectionTest`, `ShowcaseMergerTest`, `ClearDirectoryActionTest`)
 - Full sample pipeline (records every preview — hundreds of snapshots with variants on —
   and builds the site):
   `cd samples && ./gradlew generateWebShowcase` → output at
@@ -485,3 +487,91 @@ Verified end-to-end on the sample under Paparazzi (BASE retention, 31 base golde
 re-run since the Roborazzi engine landed: corrupted golden →
 aggregate failure naming the component; missing golden → failure; retention NONE → plain
 `verifyPaparazzi` stays green even with goldens missing, `verifyShowcase` fails fast.
+
+## Incremental recording
+
+Opt-in: `arkive { incrementalRecording.set(true) }` (default `false`).
+`generateShowcase<Variant>` then re-records only the components whose code changed since
+the last successful recording and keeps the rest of the previous showcase. It needs
+`uiTree`; with `uiTree` off it warns and records everything. The rule throughout: anything
+unknown is shot, so a wrong guess costs time, never a stale render.
+
+Design decisions (the why):
+- **Fingerprint, not git.** SHA-256 of every input file's content (`InputFingerprint`): the
+  module dir minus its build dir, golden dir and hidden dirs; the root build files and
+  `buildSrc`/`build-logic` as `extra:` keys; the test classpath outside the module's build
+  dir as `classpath:` keys. A commit sha misses an edit that was recorded and then
+  reverted without a commit.
+- **Attributable files.** A changed path is attributable only if it is a `.kt` file whose
+  base name is in KSP's `arkive/source_files.json` (`SourceFilesSpec` +
+  `SourceFileClassifier`): every non-private top-level declaration is a non-`inline`,
+  non-`@ReadOnlyComposable` `@Composable fun`. A public `val Primary = Color(…)` or a
+  `@ReadOnlyComposable` getter creates no slot group, so no tree records its file.
+  `extra:`/`classpath:` keys are never attributable (a buildSrc file can share an app
+  file's base name).
+- **Selection** (`ShotSelector`): `All(reason)` when there is no previous state, the config
+  key differs (`RecordingConfig`: variant, engine, device, testApplication,
+  enableVariants, enablePreviewParameters, previewTheme(s), Arkive version), or any
+  changed or removed path is not attributable. Otherwise `Skip` = every component in the
+  state whose file set doesn't contain a changed base name.
+- **Skip list, not shoot list.** Ids not on it (new previews, components without trees,
+  `@ArkiveView`s) are always shot. Skip ids, state keys and showcase `component.id` are
+  the same string (`ComposeHolder.functionId`).
+- **Trees record every app file.** `UiTree.files` = base names of every slot group's
+  `sourceFile` in an app package, over all groups, not only node chains
+  (`ComposableAttribution.appFiles`).
+- **Record only.** The skip list reaches the test JVM only when `generateShowcase<Variant>`
+  is in the task graph; `check`/`build`/`test` in the same invocation force `All`
+  (reason `check/build/test in the same run`, survives configuration-cache reuse). The
+  shooter ignores the list in verify mode, so verification always runs everything.
+- **Merge** (`ShowcaseMerger`): a skipped id keeps its previous item, even when a stale
+  golden was grabbed; any other id uses only the fresh item; ids no longer in the KSP
+  metadata are dropped.
+- **State is written last**, only after the showcase. A crashed recording can't mark files
+  as recorded. A skipped id with no intact previous item deletes the state and warns
+  "showcase incomplete", so the next run records everything.
+- **One state per module** (the showcase output dir is shared by all variants); the
+  variant is in the config key, so switching variants forces `All`.
+
+Details the design relies on:
+- Files: `build/arkive/incremental/state.json` (per module), `<variant>/skip.txt` and
+  `<variant>/pending.json` (per variant, so two variants in one invocation don't
+  overwrite each other). Never under the golden dir or the showcase output (it gets
+  deployed). Deleting `build/arkive/incremental/` forces the next recording to be full.
+- `selectShots<Variant>` (`SelectShotsTask`, never up-to-date) fingerprints, writes
+  `pending.json` (fingerprint, empty `componentFiles`) and `skip.txt`, and logs
+  `Arkive: incremental recording — N component(s) kept, re-recording the rest` or
+  `… — re-recording everything (<reason>)`. It runs after the variant's KSP task (fresh
+  `source_files.json`) only through its `@Classpath testClasspath` build dependencies.
+  There is no explicit dependsOn; `--dry-run` on `:sample` and `:sampleCmp` shows the
+  order. A fingerprint `IOException` deletes the state and selects `All`. With the flag
+  off it deletes state and pending and writes an empty skip list.
+- `IncrementalWiring.applyToGraph` (`taskGraph.whenReady`) passes the list as
+  `-Darkive.selection.skip=<path>` through `SkipListArgumentProvider`. The skip file's
+  CONTENT is a test-task input (`PathSensitivity.NONE`), so a changed selection re-runs
+  the test even with no code change. It also clears `build/arkive/uitree/<variant>/` in a
+  `doFirst` (`ClearDirectoryAction`), so a crashed re-shot can't pair with a stale tree.
+- `GenerateShowcaseTask` is not build-cacheable (no load, no store) while `pending.json`
+  exists: a FROM-CACHE result would skip state promotion. The early return that keeps
+  the previous showcase on an empty grab applies only when not every current id is skipped
+  (`shouldKeepPreviousOutput`); when all are skipped it merges, so removed ids still drop.
+  Kept items' images and trees live only in the showcase output: `copyReferenced` copies
+  only re-shot items' trees, `pruneUnreferenced` deletes files no item references.
+  Promotion takes `componentFiles` from the re-shot items' trees (an item with a missing
+  tree or no app files is left out, so it is always shot) and from the previous state for
+  kept items.
+- Code: plugin `incremental/` (`InputFingerprint`, `ShotSelector`, `ShotSelection`,
+  `ShowcaseMerger`, `IncrementalWiring`), `tasks/SelectShotsTask`,
+  `tasks/GenerateShowcaseTask`, `utils/ClearDirectoryAction`,
+  `utils/SkipListArgumentProvider`; processor `shared/SourceFileClassifier`,
+  `specs/SourceFilesSpec`; composeUtils `ArkiveShotSelection` (read by the generated
+  shooter), `uitree/ComposableAttribution.appFiles`; metadata `model/Incremental.kt`.
+
+Verified on `:sample` uatDebug (Roborazzi; the sample keeps the flag on): a full run
+writes `componentFiles` for 31 of 33 items (the two `@ArkiveView`s have none); editing
+`Avatar`'s body → `25 component(s) kept`, and exactly the 6 components whose trees list
+`Avatars.kt` plus the two views are re-shot, byte-identical to a full recording; a public
+`val` in `Color.kt` → `re-recording everything (…/Color.kt changed)`; reverting that
+recorded, uncommitted `Avatar` edit → the same 6 re-shot, byte-identical to a full
+recording of the reverted code; `:sample:test` + `generateShowcaseUatDebug` under
+`--configuration-cache` → full recording on both runs, the second reusing the cache.
