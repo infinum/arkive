@@ -59,6 +59,17 @@ public open class ArkiveExtension @Inject constructor(
     public val uiTree: Property<Boolean> = objects.property(Boolean::class.java)
         .convention(true)
 
+    /**
+     * Opt-in (default `false`): `generateShowcase<Variant>` re-records only the components
+     * whose code changed since the last successful recording and keeps the rest of the
+     * previous showcase. Needs [uiTree] — the trees say which source files each component
+     * rendered; with `uiTree` off it warns and records everything. Running `check`, `build`
+     * or `test` in the same invocation also records everything. Delete
+     * `build/arkive/incremental/` to force a full recording.
+     */
+    public val incrementalRecording: Property<Boolean> = objects.property(Boolean::class.java)
+        .convention(false)
+
     /** Selector for [engine]: the Roborazzi engine (JDK 17+, renders CMP resources). */
     @Suppress("PropertyName", "VariableNaming")
     public val Roborazzi: RoborazziSelector = RoborazziSelector

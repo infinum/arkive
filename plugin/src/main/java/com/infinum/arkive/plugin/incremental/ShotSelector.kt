@@ -4,7 +4,7 @@ import com.infinum.arkive.metadata.model.IncrementalState
 import java.io.File
 
 internal sealed interface Selection {
-    data object All : Selection
+    data class All(val reason: String) : Selection
 
     data class Skip(val ids: Set<String>) : Selection
 }
@@ -21,13 +21,16 @@ internal object ShotSelector {
         current: Map<String, String>,
         attributable: Set<String>,
     ): Selection {
-        if (previous == null || previous.config != config) {
-            return Selection.All
+        if (previous == null) {
+            return Selection.All("no previous state")
+        }
+        if (previous.config != config) {
+            return Selection.All("configuration changed")
         }
         val changed = (previous.fingerprint.keys + current.keys)
             .filter { previous.fingerprint[it] != current[it] }
-        if (changed.any { !isAttributable(it, attributable) }) {
-            return Selection.All
+        changed.sorted().firstOrNull { !isAttributable(it, attributable) }?.let { key ->
+            return Selection.All("$key changed")
         }
         val changedNames = changed.map { File(it).name }.toSet()
         val skip = previous.componentFiles

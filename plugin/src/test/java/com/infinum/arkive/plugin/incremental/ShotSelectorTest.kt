@@ -35,24 +35,24 @@ class ShotSelectorTest {
 
     @Test
     fun noPreviousStateSelectsAll() {
-        assertEquals(Selection.All, select(fingerprint, state = null))
+        assertEquals(Selection.All("no previous state"), select(fingerprint, state = null))
     }
 
     @Test
     fun configChangeSelectsAll() {
-        assertEquals(Selection.All, select(fingerprint, config = "other"))
+        assertEquals(Selection.All("configuration changed"), select(fingerprint, config = "other"))
     }
 
     @Test
     fun unattributableChangeSelectsAll() {
         val current = fingerprint + ("src/main/res/values/strings.xml" to "changed")
-        assertEquals(Selection.All, select(current))
+        assertEquals(Selection.All("src/main/res/values/strings.xml changed"), select(current))
     }
 
     @Test
     fun removedFileCountsAsChanged() {
         val state = previous.copy(fingerprint = fingerprint + ("src/main/Gone.kt" to "9"))
-        assertEquals(Selection.All, select(fingerprint, state = state))
+        assertEquals(Selection.All("src/main/Gone.kt changed"), select(fingerprint, state = state))
     }
 
     @Test
@@ -69,13 +69,22 @@ class ShotSelectorTest {
     @Test
     fun classpathChangeSelectsAll() {
         val current = fingerprint + ("classpath:/x.jar" to "changed")
-        assertEquals(Selection.All, select(current))
+        assertEquals(Selection.All("classpath:/x.jar changed"), select(current))
     }
 
     @Test
     fun extraKeyIsNeverAttributableEvenWithKtExtension() {
         val state = previous.copy(fingerprint = fingerprint + ("extra:buildSrc/src/main/kotlin/Card.kt" to "1"))
         val current = fingerprint + ("extra:buildSrc/src/main/kotlin/Card.kt" to "changed")
-        assertEquals(Selection.All, select(current, state = state))
+        assertEquals(Selection.All("extra:buildSrc/src/main/kotlin/Card.kt changed"), select(current, state = state))
+    }
+
+    @Test
+    fun reasonNamesFirstSortedUnattributableKey() {
+        val current = fingerprint +
+            ("src/main/res/values/strings.xml" to "changed") +
+            ("classpath:/x.jar" to "changed") +
+            ("src/main/Card.kt" to "changed")
+        assertEquals(Selection.All("classpath:/x.jar changed"), select(current))
     }
 }
