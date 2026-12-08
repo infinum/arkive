@@ -115,8 +115,9 @@ The intended surface is small — keep everything else `internal`:
 - processor/testprocessor: only the `SymbolProcessorProvider`s (ServiceLoader needs them public).
 - metadata: all models + `toJson`/`fromJson` (processor and plugin use them across
   artifacts); the backing `json` is `@PublishedApi internal`.
-- composeUtils: the `*Variant` wrappers and the UI-tree entry points (`ArkiveUiTreeCapture`,
-  `ArkiveUiTreeViews.host`) generated code calls; its `@Preview`s are private.
+- composeUtils: the `*Variant` wrappers, the UI-tree entry points (`ArkiveUiTreeCapture`,
+  `ArkiveUiTreeViews.host`) and `ArkiveShotSelection` (the shooter's skip check) that
+  generated code calls; its `@Preview`s are private.
 - annotations: both annotations.
 
 ABI dumps come from **KGP's built-in ABI validation** (`abiValidation { enabled }`, opt-in
@@ -497,36 +498,59 @@ the last successful recording and keeps the rest of the previous showcase. It ne
 unknown is shot, so a wrong guess costs time, never a stale render.
 
 Design decisions (the why):
-- **Fingerprint, not git.** SHA-256 of every input file's content (`InputFingerprint`): the
-  module dir minus its build dir, golden dir and hidden dirs; the root build files and
-  `buildSrc`/`build-logic` as `extra:` keys; the test classpath outside the module's build
-  dir as `classpath:` keys. A commit sha misses an edit that was recorded and then
-  reverted without a commit.
+- **Fingerprint, not git.** SHA-256 of every input file's content (`InputFingerprint`),
+  in two steps. `fingerprintSources<Variant>` hashes the source side before anything
+  reads it: the module dir minus its build dir, golden dir, hidden dirs and nested
+  project dirs (module-relative keys); the build logic (`BuildLogic`: every `*.gradle`,
+  `*.gradle.kts`, `*.toml`, `*.properties` in the root dir, all of `gradle/` minus the
+  wrapper jar, `buildSrc`, `build-logic` and every `gradle.includedBuilds` dir, minus
+  build/hidden dirs) as `extra:<root-relative path>`; every project dependency
+  (`ProjectTrees`: transitive `ProjectComponentIdentifier`s of the variant's test runtime
+  classpath resolution result, same build; every other project when the configuration is
+  missing) minus its build, hidden and nested project dirs as `project:<path>/<file>`.
+  `selectShots` adds the test classpath outside the module's build dir as ONE
+  `classpath:content` key hashing the sorted entry content hashes (absolute
+  transform-cache paths move, e.g. on `--build-cache`, and used to force `All`). A
+  commit sha misses an edit that was recorded and then reverted without a commit.
 - **Attributable files.** A changed path is attributable only if it is a `.kt` file whose
   base name is in KSP's `arkive/source_files.json` (`SourceFilesSpec` +
   `SourceFileClassifier`): every non-private top-level declaration is a non-`inline`,
   non-`@ReadOnlyComposable` `@Composable fun`. A public `val Primary = Color(…)` or a
   `@ReadOnlyComposable` getter creates no slot group, so no tree records its file.
-  `extra:`/`classpath:` keys are never attributable (a buildSrc file can share an app
-  file's base name).
+  Root-package files are never attributable (`ModulePackages` drops `""`, so no tree
+  records them). `extra:`/`project:`/`classpath:` keys are never attributable (a buildSrc
+  or dependency file can share an app file's base name; a dependency's resources reach
+  the render through the module's own build dir).
 - **Selection** (`ShotSelector`): `All(reason)` when there is no previous state, the config
   key differs (`RecordingConfig`: variant, engine, device, testApplication,
-  enableVariants, enablePreviewParameters, previewTheme(s), Arkive version), or any
-  changed or removed path is not attributable. Otherwise `Skip` = every component in the
-  state whose file set doesn't contain a changed base name.
+  enableVariants, enablePreviewParameters, previewTheme(s), snapshotRetention, Arkive
+  version), or any changed or removed path is not attributable. Otherwise `Skip` = every
+  component in the state whose file set doesn't contain a changed base name. Under
+  `BASE`/`ALL` retention, `ShotSelection.keepRecordedGoldens` then drops every id with no
+  base golden on disk (an `com.infinum.arkive_`-prefixed file ending `_<id>.png`, any
+  case — Paparazzi lowercases), so switching from `NONE` or deleting goldens can't leave
+  `verifyShowcase` without them.
 - **Skip list, not shoot list.** Ids not on it (new previews, components without trees,
   `@ArkiveView`s) are always shot. Skip ids, state keys and showcase `component.id` are
   the same string (`ComposeHolder.functionId`).
 - **Trees record every app file.** `UiTree.files` = base names of every slot group's
   `sourceFile` in an app package, over all groups, not only node chains
-  (`ComposableAttribution.appFiles`).
+  (`ComposableAttribution.appFiles`: call sites), plus every group's own definition file
+  (`ComposableAttribution.definitionFiles`: the `:File.kt#<packageHash>` suffix of the raw
+  `CompositionGroup.sourceInfo`, hash in base 36, parsed by `SourceInfo`). Without the
+  definition files a composable whose body emitted nothing this shot (early return, empty
+  `if`) left no trace of its own file. If walking the raw groups fails the tree lists no
+  files, so the component is never skipped.
 - **Record only.** The skip list reaches the test JVM only when `generateShowcase<Variant>`
   is in the task graph; `check`/`build`/`test` in the same invocation force `All`
-  (reason `check/build/test in the same run`, survives configuration-cache reuse). The
-  shooter ignores the list in verify mode, so verification always runs everything.
-- **Merge** (`ShowcaseMerger`): a skipped id keeps its previous item, even when a stale
-  golden was grabbed; any other id uses only the fresh item; ids no longer in the KSP
-  metadata are dropped.
+  (reason `check/build/test in the same run`, survives configuration-cache reuse), and
+  so do two or more `generateShowcase` variants of the module (`several variants in the
+  same run`: they share one showcase output and one state; `ShotSelection.fullRunReason`).
+  The shooter ignores the list in verify mode, so verification always runs everything.
+- **Merge** (`ShowcaseMerger`): a skipped id keeps its previous item (images and trees)
+  with the component from the current KSP metadata, even when a stale golden was
+  grabbed; any other id uses only the fresh item; ids no longer in the KSP metadata are
+  dropped.
 - **State is written last**, only after the showcase. A crashed recording can't mark files
   as recorded. A skipped id with no intact previous item deletes the state and warns
   "showcase incomplete", so the next run records everything.
@@ -534,24 +558,36 @@ Design decisions (the why):
   variant is in the config key, so switching variants forces `All`.
 
 Details the design relies on:
-- Files: `build/arkive/incremental/state.json` (per module), `<variant>/skip.txt` and
-  `<variant>/pending.json` (per variant, so two variants in one invocation don't
-  overwrite each other). Never under the golden dir or the showcase output (it gets
-  deployed). Deleting `build/arkive/incremental/` only makes the next recording that
-  actually runs a full one: with no state the skip list is empty, and if the previous one
-  was empty too, the test task stays UP-TO-DATE, `shouldKeepPreviousOutput` returns early
-  and no state is promoted, until some input changes. To force a full recording now,
-  also re-run the test task:
+- Files: `build/arkive/incremental/state.json` (per module), `<variant>/sources.json`,
+  `<variant>/skip.txt` and `<variant>/pending.json` (per variant). Never under the golden
+  dir or the showcase output (it gets deployed). Deleting `build/arkive/incremental/`
+  only makes the next recording that actually runs a full one: with no state the skip
+  list is empty, and if the previous one was empty too, the test task stays UP-TO-DATE,
+  `shouldKeepPreviousOutput` returns early and no state is promoted, until some input
+  changes. To force a full recording now, also re-run the test task:
   `./gradlew :<module>:test<Variant>UnitTest --rerun :<module>:generateShowcase<Variant>`
   (`testAndroidHostTest` on KMP modules).
-- `selectShots<Variant>` (`SelectShotsTask`, never up-to-date) fingerprints, writes
-  `pending.json` (fingerprint, empty `componentFiles`) and `skip.txt`, and logs
+- `fingerprintSources<Variant>` (`FingerprintSourcesTask`, never up-to-date, no task
+  dependencies) writes `sources.json`. With the flag on, every other task of the module
+  `mustRunAfter` every fingerprint task of the module
+  (`IncrementalWiring.orderAfterFingerprints`: a `tasks.configureEach` whose `Callable` is
+  empty with the flag off, so off adds no ordering). `Delete` tasks are exempt and the fingerprint
+  `shouldRunAfter` them, so `clean generateShowcase…` can't delete `sources.json` after
+  it was written (and a cycle drops the soft order instead of failing). So an edit saved
+  mid-build is hashed no later than compilation read it: the next run sees it changed.
+  `--dry-run` on `:sample` lists `fingerprintSourcesUatDebug` as the module's first task.
+  Project dirs, build dirs, included builds and the resolution result are set in
+  `applyToGraph` (all projects are configured by then), so only runs that record touch
+  them. A hashing `IOException` logs a warning and leaves no `sources.json`.
+- `selectShots<Variant>` (`SelectShotsTask`, never up-to-date) depends on the fingerprint
+  task, reads `sources.json` (missing or unreadable → `IOException` → deletes state and
+  pending, selects `All`), adds the classpath key, decides (`ShotSelection.decide`),
+  writes `pending.json` (fingerprint + the kept ids' `componentFiles` from the previous
+  state) and `skip.txt`, and logs
   `Arkive: incremental recording — N component(s) kept, re-recording the rest` or
   `… — re-recording everything (<reason>)`. It runs after the variant's KSP task (fresh
   `source_files.json`) only through its `@Classpath testClasspath` build dependencies.
-  There is no explicit dependsOn; `--dry-run` on `:sample` and `:sampleCmp` shows the
-  order. A fingerprint `IOException` deletes the state and selects `All`. With the flag
-  off it deletes state and pending and writes an empty skip list.
+  With the flag off it deletes state and pending and writes an empty skip list.
 - `IncrementalWiring.applyToGraph` (`taskGraph.whenReady`) passes the list as
   `-Darkive.selection.skip=<path>` through `SkipListArgumentProvider`. The skip file's
   CONTENT is a test-task input (`PathSensitivity.NONE`), so a changed selection re-runs
@@ -565,14 +601,16 @@ Details the design relies on:
   Kept items' images and trees live only in the showcase output: `copyReferenced` copies
   only re-shot items' trees, `pruneUnreferenced` deletes files no item references.
   Promotion takes `componentFiles` from the re-shot items' trees (an item with a missing
-  tree or no app files is left out, so it is always shot) and from the previous state for
-  kept items.
-- Code: plugin `incremental/` (`InputFingerprint`, `ShotSelector`, `ShotSelection`,
-  `ShowcaseMerger`, `IncrementalWiring`), `tasks/SelectShotsTask`,
-  `tasks/GenerateShowcaseTask`, `utils/ClearDirectoryAction`,
-  `utils/SkipListArgumentProvider`; processor `shared/SourceFileClassifier`,
+  tree or no app files is left out, so it is always shot) and from `pending.json` for kept
+  items. It never re-reads `state.json`, which another variant may have rewritten.
+- Code: plugin `incremental/` (`InputFingerprint`, `BuildLogic`, `ProjectTrees`,
+  `ShotSelector`, `ShotSelection`, `ShowcaseMerger`, `IncrementalWiring`),
+  `tasks/FingerprintSourcesTask`, `tasks/SelectShotsTask`, `tasks/GenerateShowcaseTask`,
+  `utils/ClearDirectoryAction`, `utils/SkipListArgumentProvider`,
+  `ConsumerAdapter.testRuntimeClasspathName`; processor `shared/SourceFileClassifier`,
   `specs/SourceFilesSpec`; composeUtils `ArkiveShotSelection` (read by the generated
-  shooter), `uitree/ComposableAttribution.appFiles`; metadata `model/Incremental.kt`.
+  shooter), `uitree/ComposableAttribution` (`appFiles`, `definitionFiles`),
+  `uitree/SourceInfo`; metadata `model/Incremental.kt`.
 
 Verified on `:sample` uatDebug (Roborazzi; the sample keeps the flag on): a full run
 writes `componentFiles` for 31 of 33 items (the two `@ArkiveView`s have none); editing
@@ -582,3 +620,12 @@ writes `componentFiles` for 31 of 33 items (the two `@ArkiveView`s have none); e
 recorded, uncommitted `Avatar` edit → the same 6 re-shot, byte-identical to a full
 recording of the reverted code; `:sample:test` + `generateShowcaseUatDebug` under
 `--configuration-cache` → full recording on both runs, the second reusing the cache.
+After the final fix wave (same sample): `--dry-run` lists `fingerprintSourcesUatDebug` as
+`:sample`'s first task, before `mergeUatDebugResources`, `kspUatDebugKotlin` and
+`compileUatDebugKotlin`; a full run (503 shots) → `31 component(s) kept` (configuration
+cache stored) → `31 kept` again (cache reused) → an `Avatar` border edit, cache still
+reused → `25 component(s) kept`, 98 shots: the 6 components listing `Avatars.kt` plus the
+2 views; Paparazzi (`-Parkive.engine=paparazzi`) → `re-recording everything (configuration
+changed)`, then `31 component(s) kept`, 33 items, every referenced file present.
+Project-dependency tracking is unit-tested only (`ProjectTreesTest` resolves real project
+dependencies with `ProjectBuilder`); the samples have no project dependencies.

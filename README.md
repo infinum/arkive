@@ -437,21 +437,41 @@ arkive {
 ```
 
 It needs `uiTree` (on by default): each UI tree lists the module's source files the
-component rendered. Arkive hashes the module's files, the root build files and the test
-classpath on every run. When the only changed files are `.kt` files whose non-private
-top-level declarations are all plain `@Composable` functions, it re-records the
-components whose trees list those files, and keeps the rest. New previews, `@ArkiveView`s
-and components without a tree are always recorded.
+component rendered, both the files of the composables it ran and the files they were
+called from.
+
+Before any other task of the module runs, Arkive hashes:
+
+- every file in the module dir, except its build dir, its golden dir, hidden dirs and the
+  dirs of other projects inside it;
+- every file of each project the module's unit tests depend on, directly or not, except
+  their build dirs, hidden dirs and the projects inside them;
+- the build logic: every `*.gradle`, `*.gradle.kts`, `*.toml` and `*.properties` file in
+  the root dir, everything under `gradle/` except the wrapper jar, and `buildSrc`,
+  `build-logic` and every included build, except their build and hidden dirs.
+
+After compilation it also hashes the content of the unit tests' classpath (libraries and
+other projects' outputs).
+
+When the only changed files are the module's own `.kt` files whose non-private top-level
+declarations are all plain `@Composable` functions (outside the root package), it
+re-records the components whose trees list those files, and keeps the rest. New previews,
+`@ArkiveView`s and components without a tree are always recorded.
 
 It records everything when:
 
 - there is no previous state (the first run, or after `clean`);
 - the configuration changed: variant, engine, device, test application, themes,
-  `enableVariants`, `enablePreviewParameters` or the Arkive version;
-- a changed or removed file can't be traced through the trees, such as a theme file with
-  `val Primary = Color(…)`, a resource, a build script or a dependency;
+  `enableVariants`, `enablePreviewParameters`, `snapshotRetention` or the Arkive version;
+- any other tracked file changed or was removed, such as a theme file with
+  `val Primary = Color(…)`, a resource, a build script, a file in another project or a
+  library;
 - `check`, `build` or `test` run in the same invocation;
+- more than one variant of the module is recorded in the same invocation;
 - `uiTree` is off (it warns).
+
+With `snapshotRetention` `BASE` or `ALL`, a component whose base golden is missing from the
+golden directory is always recorded, so `verifyShowcase<Variant>` has every golden it needs.
 
 Each run logs what it decided, e.g.
 `Arkive: incremental recording — 31 component(s) kept, re-recording the rest`.
