@@ -36,6 +36,9 @@ internal interface ConsumerAdapter {
     /** The unit-test task the engine's verify runs through for [variant]. */
     fun unitTestTaskName(variant: String): String
 
+    /** The runtime classpath configuration of [variant]'s unit tests. */
+    fun testRuntimeClasspathName(variant: String): String
+
     /**
      * Suffix of the Roborazzi plugin's per-variant tasks. On `android {}` flavors they
      * follow the build variant (`recordRoborazziUatDebug`); on the AGP KMP library plugin

@@ -32,6 +32,7 @@ class InputFingerprintTest {
             moduleDir = module,
             excludedDirs = listOf(File(module, "build"), File(module, "src/test/snapshots")),
             extraFiles = emptyList(),
+            dependencies = emptyList(),
         ).keys
 
         assertEquals(setOf("src/main/Card.kt"), keys)
@@ -42,9 +43,9 @@ class InputFingerprintTest {
         val module = folder.newFolder("module")
         val file = write(module, "src/Card.kt", "one")
 
-        val before = InputFingerprint.of(module, emptyList(), emptyList())
+        val before = InputFingerprint.of(module, emptyList(), emptyList(), emptyList())
         file.writeText("two")
-        val after = InputFingerprint.of(module, emptyList(), emptyList())
+        val after = InputFingerprint.of(module, emptyList(), emptyList(), emptyList())
 
         assertNotEquals(before.getValue("src/Card.kt"), after.getValue("src/Card.kt"))
         assertTrue(before.getValue("src/Card.kt").matches(Regex("[0-9a-f]{64}")))
@@ -78,9 +79,37 @@ class InputFingerprintTest {
         val module = folder.newFolder("module")
         val extra = write(folder.root, "buildSrc/Card.kt", "x")
 
-        val keys = InputFingerprint.of(module, emptyList(), listOf(extra)).keys
+        val keys = InputFingerprint.of(module, emptyList(), listOf(extra), emptyList()).keys
 
         assertEquals(setOf("extra:buildSrc/Card.kt"), keys)
+    }
+
+    @Test
+    fun dependencyProjectFilesAreKeyedByProjectPath() {
+        val module = folder.newFolder("app")
+        val lib = folder.newFolder("lib")
+        write(lib, "src/main/res/values/colors.xml", "red")
+        write(lib, "build/intermediates/R.txt", "x")
+        write(lib, ".gradle/state.bin", "x")
+        write(lib, "inner/src/main/Inner.kt", "x")
+        val tree = ProjectTree(":lib", lib, listOf(File(lib, "build"), File(lib, "inner")))
+
+        val keys = InputFingerprint.of(module, emptyList(), emptyList(), listOf(tree)).keys
+
+        assertEquals(setOf("project::lib/src/main/res/values/colors.xml"), keys)
+    }
+
+    @Test
+    fun dependencyResourceEditChangesItsHash() {
+        val module = folder.newFolder("app")
+        val lib = folder.newFolder("lib")
+        val colors = write(lib, "src/main/res/values/colors.xml", "red")
+        val tree = listOf(ProjectTree(":lib", lib, emptyList()))
+
+        val before = InputFingerprint.of(module, emptyList(), emptyList(), tree)
+        colors.writeText("blue")
+
+        assertNotEquals(before, InputFingerprint.of(module, emptyList(), emptyList(), tree))
     }
 
     @Test

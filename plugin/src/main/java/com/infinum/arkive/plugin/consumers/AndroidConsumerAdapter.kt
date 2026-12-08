@@ -61,4 +61,6 @@ internal class AndroidConsumerAdapter(
 
     override fun unitTestTaskName(variant: String): String =
         if (variant.isEmpty()) "test" else "test${variant.capFirst}UnitTest"
+
+    override fun testRuntimeClasspathName(variant: String): String = "${variant}UnitTestRuntimeClasspath"
 }

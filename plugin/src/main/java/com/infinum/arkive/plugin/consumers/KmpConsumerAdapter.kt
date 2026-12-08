@@ -78,6 +78,8 @@ internal class KmpConsumerAdapter(
 
     override fun unitTestTaskName(variant: String): String = "testAndroidHostTest"
 
+    override fun testRuntimeClasspathName(variant: String): String = "androidHostTestRuntimeClasspath"
+
     // Roborazzi names its tasks after the host-test task here, not the variant.
     override fun roborazziTaskSuffix(variant: String): String = "AndroidHostTest"
 

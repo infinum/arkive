@@ -6,6 +6,7 @@ import java.security.MessageDigest
 internal object InputFingerprint {
 
     const val EXTRA_PREFIX = "extra:"
+    const val PROJECT_PREFIX = "project:"
     const val CLASSPATH_KEY = "classpath:content"
     private const val BUFFER_SIZE = 8192
     private const val ALGORITHM = "SHA-256"
@@ -15,16 +16,18 @@ internal object InputFingerprint {
         moduleDir: File,
         excludedDirs: List<File>,
         extraFiles: List<File>,
+        dependencies: List<ProjectTree>,
     ): Map<String, String> {
-        val excluded = excludedDirs.map { it.absoluteFile.normalize() }
         val result = sortedMapOf<String, String>()
-        moduleDir.walkTopDown()
-            .onEnter { dir -> dir == moduleDir || !isSkipped(dir, moduleDir, excluded) }
-            .filter { it.isFile && !isSkipped(it, moduleDir, excluded) }
-            .forEach { result[relative(it, moduleDir)] = hash(it) }
+        walk(moduleDir, excludedDirs).forEach { result[relative(it, moduleDir)] = hash(it) }
         val extraBase = moduleDir.absoluteFile.parentFile
         extraFiles.filter { it.isFile }.forEach { file ->
             result[EXTRA_PREFIX + relative(file, extraBase)] = hash(file)
+        }
+        dependencies.forEach { tree ->
+            walk(tree.dir, tree.excludedDirs).forEach { file ->
+                result["$PROJECT_PREFIX${tree.path}/${relative(file, tree.dir)}"] = hash(file)
+            }
         }
         return result
     }
@@ -38,12 +41,19 @@ internal object InputFingerprint {
         return mapOf(CLASSPATH_KEY to digest.digest().toHex())
     }
 
+    private fun walk(dir: File, excludedDirs: List<File>): Sequence<File> {
+        val excluded = excludedDirs.map { it.absoluteFile.normalize() }
+        return dir.walkTopDown()
+            .onEnter { entered -> entered == dir || !isSkipped(entered, dir, excluded) }
+            .filter { it.isFile && !isSkipped(it, dir, excluded) }
+    }
+
     private fun relative(file: File, base: File): String =
         file.absoluteFile.relativeTo(base.absoluteFile).invariantSeparatorsPath
 
-    private fun isSkipped(file: File, moduleDir: File, excluded: List<File>): Boolean {
+    private fun isSkipped(file: File, root: File, excluded: List<File>): Boolean {
         val absolute = file.absoluteFile.normalize()
-        val hidden = absolute.relativeTo(moduleDir.absoluteFile.normalize()).invariantSeparatorsPath
+        val hidden = absolute.relativeTo(root.absoluteFile.normalize()).invariantSeparatorsPath
             .split('/')
             .any { it.startsWith(".") && it != "." && it != ".." }
         return hidden || excluded.any { absolute.startsWith(it) }

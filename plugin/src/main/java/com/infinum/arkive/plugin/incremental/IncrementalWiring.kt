@@ -75,6 +75,7 @@ internal object IncrementalWiring {
             task.group = GenerateShowcaseTask.GROUP
             task.description = FingerprintSourcesTask.DESCRIPTION
             task.incrementalEnabled.set(extension.incrementalRecording)
+            task.projectPath.set(project.path)
             task.moduleDir.set(project.layout.projectDirectory)
             task.excludedDirs.from(buildDirectory, project.layout.projectDirectory.dir(adapter.snapshotsPath()))
             task.extraFiles.from(rootBuildInputs(project))
@@ -111,6 +112,8 @@ internal object IncrementalWiring {
         }
         val fullRunReason = fullRunReason(project, graph, extension)
         showcaseVariants.forEach { variant ->
+            (project.tasks.findByName(fingerprintTaskName(variant)) as? FingerprintSourcesTask)
+                ?.let { trackProjects(project, adapter, variant, it) }
             val selectTask = project.tasks.findByName(selectTaskName(variant)) as? SelectShotsTask
             val testTask = project.tasks.findByName(adapter.unitTestTaskName(variant)) as? Test
             if (selectTask != null) {
@@ -124,6 +127,16 @@ internal object IncrementalWiring {
                 }
                 else -> testTask?.jvmArgumentProviders?.add(SkipListArgumentProvider(selectTask.skipFile.get().asFile))
             }
+        }
+    }
+
+    private fun trackProjects(project: Project, adapter: ConsumerAdapter, variant: String, task: FingerprintSourcesTask) {
+        val projects = project.rootProject.allprojects
+        task.excludedDirs.from(ProjectTrees.nestedProjectDirs(project.projectDir, projects.map { it.projectDir }))
+        task.projectDirs.set(projects.associate { it.path to it.projectDir })
+        task.buildDirs.from(projects.map { it.layout.buildDirectory.get().asFile })
+        project.configurations.findByName(adapter.testRuntimeClasspathName(variant))?.let { configuration ->
+            task.dependencyGraph.set(configuration.incoming.resolutionResult.rootComponent)
         }
     }
 

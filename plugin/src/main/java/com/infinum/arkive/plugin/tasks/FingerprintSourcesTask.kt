@@ -2,12 +2,17 @@ package com.infinum.arkive.plugin.tasks
 
 import com.infinum.arkive.metadata.toJson
 import com.infinum.arkive.plugin.incremental.InputFingerprint
+import com.infinum.arkive.plugin.incremental.ProjectTree
+import com.infinum.arkive.plugin.incremental.ProjectTrees
+import java.io.File
 import java.io.IOException
 import java.io.UncheckedIOException
 import org.gradle.api.DefaultTask
+import org.gradle.api.artifacts.result.ResolvedComponentResult
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.MapProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.Internal
@@ -21,6 +26,9 @@ internal abstract class FingerprintSourcesTask : DefaultTask() {
     @get:Input
     abstract val incrementalEnabled: Property<Boolean>
 
+    @get:Input
+    abstract val projectPath: Property<String>
+
     @get:Internal
     abstract val moduleDir: DirectoryProperty
 
@@ -29,6 +37,15 @@ internal abstract class FingerprintSourcesTask : DefaultTask() {
 
     @get:Internal
     abstract val extraFiles: ConfigurableFileCollection
+
+    @get:Internal
+    abstract val projectDirs: MapProperty<String, File>
+
+    @get:Internal
+    abstract val buildDirs: ConfigurableFileCollection
+
+    @get:Internal
+    abstract val dependencyGraph: Property<ResolvedComponentResult>
 
     @get:OutputFile
     abstract val sourcesFile: RegularFileProperty
@@ -55,12 +72,19 @@ internal abstract class FingerprintSourcesTask : DefaultTask() {
                 moduleDir = moduleDir.get().asFile,
                 excludedDirs = excludedDirs.files.toList(),
                 extraFiles = extraFiles.files.toList(),
+                dependencies = dependencies(),
             )
         } catch (e: IOException) {
             failed(e)
         } catch (e: UncheckedIOException) {
             failed(e)
         }
+
+    private fun dependencies(): List<ProjectTree> {
+        val projects = projectDirs.get()
+        val paths = dependencyGraph.orNull?.let(ProjectTrees::projectPaths) ?: projects.keys
+        return ProjectTrees.dependencies(paths, projectPath.get(), projects, buildDirs.files)
+    }
 
     private fun failed(error: Exception): Map<String, String>? {
         logger.warn("Arkive: incremental recording — hashing the sources failed: ${error.message}")

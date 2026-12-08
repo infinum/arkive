@@ -91,6 +91,8 @@ internal class LegacyKmpConsumerAdapter(
     override fun unitTestTaskName(variant: String): String =
         if (variant.isEmpty()) "test" else "test${variant.capFirst}UnitTest"
 
+    override fun testRuntimeClasspathName(variant: String): String = "${variant}UnitTestRuntimeClasspath"
+
     /** Deferred wiring silently skips when KSP is absent — check explicitly. */
     private fun requireKspPlugin() {
         project.afterEvaluate {

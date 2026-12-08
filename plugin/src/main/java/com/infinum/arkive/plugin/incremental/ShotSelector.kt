@@ -11,7 +11,11 @@ internal sealed interface Selection {
 
 internal object ShotSelector {
 
-    private val UNATTRIBUTABLE_PREFIXES = listOf(InputFingerprint.EXTRA_PREFIX, InputFingerprint.CLASSPATH_KEY)
+    private val UNATTRIBUTABLE_PREFIXES = listOf(
+        InputFingerprint.EXTRA_PREFIX,
+        InputFingerprint.PROJECT_PREFIX,
+        InputFingerprint.CLASSPATH_KEY,
+    )
     private const val KOTLIN_EXTENSION = ".kt"
 
     fun select(

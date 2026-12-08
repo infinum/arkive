@@ -80,6 +80,13 @@ class ShotSelectorTest {
     }
 
     @Test
+    fun projectKeyIsNeverAttributableEvenWithKtExtension() {
+        val state = previous.copy(fingerprint = fingerprint + ("project::lib/src/main/Card.kt" to "1"))
+        val current = fingerprint + ("project::lib/src/main/Card.kt" to "changed")
+        assertEquals(Selection.All("project::lib/src/main/Card.kt changed"), select(current, state = state))
+    }
+
+    @Test
     fun reasonNamesFirstSortedUnattributableKey() {
         val current = fingerprint +
             ("src/main/res/values/strings.xml" to "changed") +

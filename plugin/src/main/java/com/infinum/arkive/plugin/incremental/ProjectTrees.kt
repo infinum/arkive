@@ -1,0 +1,54 @@
+package com.infinum.arkive.plugin.incremental
+
+import java.io.File
+import org.gradle.api.artifacts.component.ComponentIdentifier
+import org.gradle.api.artifacts.component.ProjectComponentIdentifier
+import org.gradle.api.artifacts.result.ResolvedComponentResult
+import org.gradle.api.artifacts.result.ResolvedDependencyResult
+
+internal data class ProjectTree(
+    val path: String,
+    val dir: File,
+    val excludedDirs: List<File>,
+)
+
+internal object ProjectTrees {
+
+    fun nestedProjectDirs(dir: File, projectDirs: Collection<File>): List<File> {
+        val root = dir.absoluteFile.normalize()
+        return projectDirs.filter { other ->
+            val normalized = other.absoluteFile.normalize()
+            normalized != root && normalized.startsWith(root)
+        }.distinct()
+    }
+
+    fun dependencies(
+        paths: Collection<String>,
+        self: String,
+        projectDirs: Map<String, File>,
+        buildDirs: Collection<File>,
+    ): List<ProjectTree> =
+        paths.filter { it != self }.distinct().sorted().mapNotNull { path ->
+            projectDirs[path]?.let { dir ->
+                ProjectTree(path, dir, buildDirs.toList() + nestedProjectDirs(dir, projectDirs.values))
+            }
+        }
+
+    fun projectPaths(root: ResolvedComponentResult): Set<String> {
+        val buildPath = (root.id as? ProjectComponentIdentifier)?.build?.buildPath
+        val seen = HashSet<ComponentIdentifier>()
+        val pending = ArrayDeque(listOf(root))
+        val paths = sortedSetOf<String>()
+        while (pending.isNotEmpty()) {
+            val component = pending.removeLast()
+            val id = component.id
+            if (seen.add(id)) {
+                if (id is ProjectComponentIdentifier && id.build.buildPath == buildPath && component != root) {
+                    paths += id.projectPath
+                }
+                component.dependencies.filterIsInstance<ResolvedDependencyResult>().forEach { pending.addLast(it.selected) }
+            }
+        }
+        return paths
+    }
+}
