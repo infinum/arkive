@@ -158,7 +158,7 @@ internal abstract class GenerateShowcaseTask : SourceTask() {
             fresh = freshItems,
             previous = previousItems(previousOutput),
             skipped = skipped,
-            currentIds = currentIds,
+            current = metadata.components,
         )
 
         // Per-component resilience must not compound into a silent total failure: if the

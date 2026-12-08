@@ -1,5 +1,6 @@
 package com.infinum.arkive.plugin.incremental
 
+import com.infinum.arkive.metadata.model.Component
 import com.infinum.arkive.metadata.model.IncrementalState
 import com.infinum.arkive.metadata.model.ShowcaseItem
 import com.infinum.arkive.metadata.uiTreeFiles
@@ -18,13 +19,15 @@ internal object ShowcaseMerger {
         fresh: List<ShowcaseItem>,
         previous: List<ShowcaseItem>,
         skipped: Set<String>,
-        currentIds: List<String>,
+        current: List<Component>,
     ): MergeResult {
         val freshById = fresh.associateBy { it.component.id }
         val previousById = previous.associateBy { it.component.id }
-        val ids = currentIds.distinct()
+        val currentById = current.associateBy { it.id }
+        val ids = currentById.keys
         val items = ids.mapNotNull { id ->
-            if (id in skipped) previousById[id] ?: freshById[id] else freshById[id]
+            val kept = previousById[id]?.copy(component = currentById.getValue(id))
+            if (id in skipped) kept ?: freshById[id] else freshById[id]
         }
         val missingSkipped = ids.filter { it in skipped && it !in previousById }.toSet()
         return MergeResult(items, missingSkipped)

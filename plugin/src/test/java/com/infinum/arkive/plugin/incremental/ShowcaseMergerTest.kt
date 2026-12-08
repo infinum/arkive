@@ -21,6 +21,8 @@ class ShowcaseMergerTest {
     private fun component(id: String) =
         Component(id, id, id, "com.app", "File.kt", "", emptyList(), emptyList())
 
+    private fun components(vararg ids: String) = ids.map(::component)
+
     private fun variant(id: String, value: String, tree: String? = null) =
         ComponentVariant("density", value, "images/${id}_density_$value.png", tree)
 
@@ -35,11 +37,26 @@ class ShowcaseMergerTest {
             fresh = emptyList(),
             previous = listOf(prevA),
             skipped = setOf("a"),
-            currentIds = listOf("a"),
+            current = components("a"),
         )
 
         assertEquals(listOf(prevA), result.items)
         assertEquals(emptySet<String>(), result.missingSkipped)
+    }
+
+    @Test
+    fun keptItemTakesTheCurrentComponentMetadata() {
+        val prevA = item("a", listOf(variant("a", "ldpi")))
+        val renamed = component("a").copy(name = "Renamed", tags = listOf("new"))
+
+        val result = ShowcaseMerger.merge(
+            fresh = emptyList(),
+            previous = listOf(prevA),
+            skipped = setOf("a"),
+            current = listOf(renamed),
+        )
+
+        assertEquals(listOf(prevA.copy(component = renamed)), result.items)
     }
 
     @Test
@@ -51,7 +68,7 @@ class ShowcaseMergerTest {
             fresh = listOf(freshA),
             previous = listOf(prevA),
             skipped = setOf("a"),
-            currentIds = listOf("a"),
+            current = components("a"),
         )
 
         assertEquals(listOf(prevA), result.items)
@@ -67,7 +84,7 @@ class ShowcaseMergerTest {
             fresh = listOf(freshC),
             previous = listOf(prevB, prevC),
             skipped = emptySet(),
-            currentIds = listOf("b", "c"),
+            current = components("b", "c"),
         )
 
         assertEquals(listOf(freshC), result.items)
@@ -82,7 +99,7 @@ class ShowcaseMergerTest {
             fresh = listOf(freshA),
             previous = listOf(item("c")),
             skipped = setOf("c"),
-            currentIds = listOf("a"),
+            current = components("a"),
         )
 
         assertEquals(listOf(freshA), result.items)
@@ -95,7 +112,7 @@ class ShowcaseMergerTest {
             fresh = emptyList(),
             previous = emptyList(),
             skipped = setOf("d"),
-            currentIds = listOf("d"),
+            current = components("d"),
         )
 
         assertEquals(emptyList<ShowcaseItem>(), result.items)
@@ -110,7 +127,7 @@ class ShowcaseMergerTest {
             fresh = listOf(freshD),
             previous = emptyList(),
             skipped = setOf("d"),
-            currentIds = listOf("d"),
+            current = components("d"),
         )
 
         assertEquals(listOf(freshD), result.items)
@@ -127,7 +144,7 @@ class ShowcaseMergerTest {
             fresh = listOf(freshC, freshB),
             previous = listOf(prevA),
             skipped = setOf("a"),
-            currentIds = listOf("b", "a", "c"),
+            current = components("b", "a", "c"),
         )
 
         assertEquals(listOf(freshB, prevA, freshC), result.items)
@@ -139,7 +156,7 @@ class ShowcaseMergerTest {
             fresh = listOf(item("b"), item("d")),
             previous = listOf(item("a")),
             skipped = setOf("a", "d"),
-            currentIds = listOf("a", "b", "d"),
+            current = components("a", "b", "d"),
         )
 
         assertEquals(setOf("a"), ShowcaseMerger.keptIds(result, setOf("a", "d")))
