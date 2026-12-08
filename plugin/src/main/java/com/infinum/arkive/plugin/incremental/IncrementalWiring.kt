@@ -77,6 +77,8 @@ internal object IncrementalWiring {
             task.dependsOn(fingerprintTask)
             task.incrementalEnabled.set(extension.incrementalRecording)
             task.config.set(project.provider { recordingConfig(extension, variant, engineName.get()).key() })
+            task.snapshotRetention.set(extension.snapshotRetention.map { it.name })
+            task.goldenDir.set(project.layout.projectDirectory.dir(adapter.snapshotsPath()))
             task.sourcesFile.set(fingerprintTask.flatMap { it.sourcesFile })
             task.testClasspath.from(Callable { testClasspathOutsideBuildDir(project, testTaskName) })
             task.sourceFilesJson.set(buildDirectory.dir(adapter.kspResourcesPath(variant)).map { it.file(SOURCE_FILES) })
@@ -100,7 +102,18 @@ internal object IncrementalWiring {
         if (showcaseVariants.isEmpty() || !extension.incrementalRecording.get()) {
             return
         }
-        val fullRunReason = fullRunReason(project, graph, extension)
+        val uiTree = extension.uiTree.get()
+        if (!uiTree) {
+            project.logger.warn(
+                "Arkive: incrementalRecording needs uiTree — ${project.path} records everything " +
+                    "until arkive { uiTree.set(true) }",
+            )
+        }
+        val fullRunReason = ShotSelection.fullRunReason(
+            uiTree = uiTree,
+            fullRunTaskInGraph = FULL_RUN_TASKS.mapNotNull(project.tasks::findByName).any(graph::hasTask),
+            showcaseVariants = showcaseVariants.size,
+        )
         showcaseVariants.forEach { variant ->
             (project.tasks.findByName(fingerprintTaskName(variant)) as? FingerprintSourcesTask)
                 ?.let { trackProjects(project, adapter, variant, it) }
@@ -131,19 +144,6 @@ internal object IncrementalWiring {
         }
     }
 
-    private fun fullRunReason(project: Project, graph: TaskExecutionGraph, extension: ArkiveExtension): String? =
-        when {
-            !extension.uiTree.get() -> {
-                project.logger.warn(
-                    "Arkive: incrementalRecording needs uiTree — ${project.path} records everything " +
-                        "until arkive { uiTree.set(true) }",
-                )
-                ShotSelection.NEEDS_UI_TREE
-            }
-            FULL_RUN_TASKS.mapNotNull(project.tasks::findByName).any(graph::hasTask) -> ShotSelection.FULL_RUN
-            else -> null
-        }
-
     private fun uiTreeDirectory(project: Project, variant: String): File =
         project.layout.buildDirectory.dir(UiTreeWiring.relativeDirectory(variant)).get().asFile
 
@@ -157,6 +157,7 @@ internal object IncrementalWiring {
             enablePreviewParameters = extension.enablePreviewParameters.get(),
             previewTheme = extension.previewTheme.get(),
             previewThemes = extension.previewThemes.get(),
+            snapshotRetention = extension.snapshotRetention.get().name,
             version = ArkiveVersion.current,
         )
 

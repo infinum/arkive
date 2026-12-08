@@ -49,7 +49,6 @@ internal object ShowcaseMerger {
 
     fun promotedState(
         pending: IncrementalState?,
-        previous: IncrementalState?,
         merge: MergeResult,
         keptIds: Set<String>,
         freshFiles: Map<String, List<String>>,
@@ -57,7 +56,7 @@ internal object ShowcaseMerger {
         if (pending == null || merge.missingSkipped.isNotEmpty()) {
             return null
         }
-        val keptFiles = previous?.componentFiles.orEmpty().filterKeys { it in keptIds }
+        val keptFiles = pending.componentFiles.filterKeys { it in keptIds }
         val componentFiles = (freshFiles.filterKeys { it !in keptIds } + keptFiles)
             .filterValues { it.isNotEmpty() }
             .toSortedMap()

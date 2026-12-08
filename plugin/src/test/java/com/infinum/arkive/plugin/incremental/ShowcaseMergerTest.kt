@@ -206,18 +206,16 @@ class ShowcaseMergerTest {
     }
 
     @Test
-    fun keptIdsCarryTheirPreviousEntries() {
-        val pending = IncrementalState("cfg", mapOf("Card.kt" to "2"), emptyMap())
-        val previous = IncrementalState(
+    fun keptIdsCarryTheEntriesSelectionWroteIntoPending() {
+        val pending = IncrementalState(
             "cfg",
-            mapOf("Card.kt" to "1"),
+            mapOf("Card.kt" to "2"),
             mapOf("a" to listOf("Avatar.kt"), "b" to listOf("Card.kt"), "gone" to listOf("Gone.kt")),
         )
         val merge = MergeResult(listOf(item("a"), item("b")), missingSkipped = emptySet())
 
         val promoted = ShowcaseMerger.promotedState(
             pending = pending,
-            previous = previous,
             merge = merge,
             keptIds = setOf("a"),
             freshFiles = mapOf("b" to listOf("Card.kt", "Row.kt")),
@@ -237,7 +235,6 @@ class ShowcaseMergerTest {
         assertNull(
             ShowcaseMerger.promotedState(
                 pending = pending,
-                previous = null,
                 merge = merge,
                 keptIds = emptySet(),
                 freshFiles = mapOf("a" to listOf("Card.kt")),
@@ -252,7 +249,6 @@ class ShowcaseMergerTest {
         assertNull(
             ShowcaseMerger.promotedState(
                 pending = null,
-                previous = null,
                 merge = merge,
                 keptIds = emptySet(),
                 freshFiles = mapOf("a" to listOf("Card.kt")),

@@ -15,6 +15,7 @@ internal data class RecordingConfig(
     val enablePreviewParameters: Boolean,
     val previewTheme: String,
     val previewThemes: Map<String, String>,
+    val snapshotRetention: String,
     val version: String,
 ) {
     fun key(): String =
@@ -27,32 +28,82 @@ internal data class RecordingConfig(
             enablePreviewParameters,
             previewTheme,
             previewThemes,
+            snapshotRetention,
             version,
         ).joinToString("|")
 }
+
+internal data class Goldens(
+    val retention: String,
+    val fileNames: Collection<String>,
+)
+
+internal data class Decision(
+    val selection: Selection,
+    val pending: IncrementalState,
+)
 
 internal object ShotSelection {
 
     const val SKIP_PROPERTY = "arkive.selection.skip"
     const val FULL_RUN = "check/build/test in the same run"
     const val NEEDS_UI_TREE = "incremental recording needs uiTree"
+    const val SEVERAL_VARIANTS = "several variants in the same run"
+    const val NO_RETENTION = "NONE"
     private const val STATE_UNREADABLE = "state unreadable"
     private const val PREFIX = "Arkive: incremental recording —"
+    private const val ARKIVE_SNAPSHOT_PREFIX = "com.infinum.arkive_"
+    private const val PNG_EXTENSION = ".png"
 
-    fun fromState(
-        stateFile: File,
-        config: String,
-        current: Map<String, String>,
-        attributable: Set<String>,
-    ): Selection {
-        val previous = if (stateFile.exists()) {
-            runCatching { fromJson<IncrementalState>(stateFile.readText()) }
-                .getOrElse { return Selection.All(STATE_UNREADABLE) }
-        } else {
-            null
+    fun fullRunReason(uiTree: Boolean, fullRunTaskInGraph: Boolean, showcaseVariants: Int): String? =
+        when {
+            !uiTree -> NEEDS_UI_TREE
+            fullRunTaskInGraph -> FULL_RUN
+            showcaseVariants > 1 -> SEVERAL_VARIANTS
+            else -> null
         }
-        return ShotSelector.select(previous, config, current, attributable)
+
+    fun decide(
+        stateFile: File,
+        current: IncrementalState,
+        attributable: Set<String>,
+        forceFullReason: String?,
+        goldens: Goldens,
+    ): Decision {
+        val previous = readState(stateFile)
+        val selection = when {
+            forceFullReason != null -> Selection.All(forceFullReason)
+            previous.isFailure -> Selection.All(STATE_UNREADABLE)
+            else -> keepRecordedGoldens(
+                ShotSelector.select(previous.getOrNull(), current.config, current.fingerprint, attributable),
+                goldens,
+            )
+        }
+        val carried = (selection as? Selection.Skip)
+            ?.let { skip -> previous.getOrNull()?.componentFiles.orEmpty().filterKeys { it in skip.ids } }
+            .orEmpty()
+        return Decision(selection, current.copy(componentFiles = carried))
     }
+
+    fun keepRecordedGoldens(selection: Selection, goldens: Goldens): Selection {
+        if (selection !is Selection.Skip || goldens.retention == NO_RETENTION) {
+            return selection
+        }
+        val baseGoldens = goldens.fileNames.map { it.lowercase() }.filter { it.startsWith(ARKIVE_SNAPSHOT_PREFIX) }
+        return Selection.Skip(
+            selection.ids.filterTo(sortedSetOf()) { id ->
+                val suffix = "_${id.lowercase()}$PNG_EXTENSION"
+                baseGoldens.any { it.endsWith(suffix) }
+            },
+        )
+    }
+
+    private fun readState(stateFile: File): Result<IncrementalState?> =
+        if (stateFile.exists()) {
+            runCatching { fromJson<IncrementalState>(stateFile.readText()) }
+        } else {
+            Result.success(null)
+        }
 
     fun readSources(sourcesJson: File): Map<String, String> =
         runCatching { fromJson<Map<String, String>>(sourcesJson.readText()) }

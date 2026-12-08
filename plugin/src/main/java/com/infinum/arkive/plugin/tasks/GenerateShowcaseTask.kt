@@ -220,7 +220,6 @@ internal abstract class GenerateShowcaseTask : SourceTask() {
         val state = stateFile.orNull?.asFile ?: return
         val promoted = ShowcaseMerger.promotedState(
             pending = readState(pendingFile.orNull?.asFile),
-            previous = readState(state),
             merge = merged,
             keptIds = keptIds,
             freshFiles = componentFiles(reshotItems) { path -> treeFiles(outputDir.resolve(path)) },

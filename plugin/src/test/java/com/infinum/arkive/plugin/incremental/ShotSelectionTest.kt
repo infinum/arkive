@@ -6,6 +6,7 @@ import com.infinum.arkive.metadata.toJson
 import java.io.File
 import java.io.IOException
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
@@ -32,38 +33,112 @@ class ShotSelectionTest {
             enablePreviewParameters = false,
             previewTheme = "com.app.Theme",
             previewThemes = linkedMapOf("forest" to "com.app.Forest", "sunset" to "com.app.Sunset"),
+            snapshotRetention = "BASE",
             version = "1.2.3",
         )
         assertEquals(
             "uatDebug|roborazzi|w411dp|com.app.TestApp|true|false|com.app.Theme|" +
-                "{forest=com.app.Forest, sunset=com.app.Sunset}|1.2.3",
+                "{forest=com.app.Forest, sunset=com.app.Sunset}|BASE|1.2.3",
             config.key(),
         )
     }
 
+    private val current = IncrementalState("cfg", fingerprint, emptyMap())
+
+    private val noGoldens = Goldens("NONE", emptyList())
+
+    private fun decide(
+        state: String?,
+        forceFullReason: String? = null,
+        goldens: Goldens = noGoldens,
+    ) = ShotSelection.decide(stateFile(state), current, setOf("Card.kt"), forceFullReason, goldens)
+
     @Test
     fun missingStateIsNoPreviousState() {
-        assertEquals(
-            Selection.All("no previous state"),
-            ShotSelection.fromState(stateFile(null), "cfg", fingerprint, setOf("Card.kt")),
-        )
+        assertEquals(Decision(Selection.All("no previous state"), current), decide(state = null))
     }
 
     @Test
     fun corruptStateIsUnreadable() {
+        assertEquals(Decision(Selection.All("state unreadable"), current), decide(state = "{not json"))
+    }
+
+    @Test
+    fun readableStateIsSelectedFromAndKeptIdsCarryTheirFiles() {
+        val state = IncrementalState("cfg", fingerprint, mapOf("a" to listOf("Card.kt"), "b" to listOf("Gone.kt")))
+        val changed = IncrementalState("cfg", fingerprint + ("src/main/Gone.kt" to "x"), state.componentFiles)
+
         assertEquals(
-            Selection.All("state unreadable"),
-            ShotSelection.fromState(stateFile("{not json"), "cfg", fingerprint, setOf("Card.kt")),
+            Decision(Selection.Skip(setOf("a", "b")), current.copy(componentFiles = state.componentFiles)),
+            decide(state = toJson(state)),
+        )
+        assertEquals(
+            Decision(Selection.All("src/main/Gone.kt changed"), current),
+            decide(state = toJson(changed)),
         )
     }
 
     @Test
-    fun readableStateIsSelectedFrom() {
+    fun forcedFullRunRecordsEverythingAndCarriesNothing() {
         val state = IncrementalState("cfg", fingerprint, mapOf("a" to listOf("Card.kt")))
         assertEquals(
-            Selection.Skip(setOf("a")),
-            ShotSelection.fromState(stateFile(toJson(state)), "cfg", fingerprint, setOf("Card.kt")),
+            Decision(Selection.All("several variants in the same run"), current),
+            decide(state = toJson(state), forceFullReason = "several variants in the same run"),
         )
+    }
+
+    @Test
+    fun retainedGoldensMissingOnDiskAreReShot() {
+        val state = IncrementalState("cfg", fingerprint, mapOf("a" to listOf("Card.kt"), "b" to listOf("Card.kt")))
+        val goldens = Goldens("BASE", listOf("com.infinum.arkive_ArkiveSnapshotTestGenerator_a.png"))
+
+        assertEquals(
+            Decision(Selection.Skip(setOf("a")), current.copy(componentFiles = mapOf("a" to listOf("Card.kt")))),
+            decide(state = toJson(state), goldens = goldens),
+        )
+    }
+
+    @Test
+    fun withoutRetentionGoldensAreNotRequired() {
+        val skip = Selection.Skip(setOf("com.app-card"))
+        assertEquals(skip, ShotSelection.keepRecordedGoldens(skip, Goldens("NONE", emptyList())))
+    }
+
+    @Test
+    fun aBaseGoldenMatchesItsIdCaseInsensitively() {
+        val skip = Selection.Skip(setOf("com.app-card", "com.app-row"))
+        val goldens = Goldens(
+            "ALL",
+            listOf("com.infinum.arkive_arkivesnapshottestgenerator_testallcomposablefunctions_com.app-card.png"),
+        )
+        assertEquals(Selection.Skip(setOf("com.app-card")), ShotSelection.keepRecordedGoldens(skip, goldens))
+    }
+
+    @Test
+    fun variantGoldensAndForeignFilesDoNotCountAsABaseGolden() {
+        val skip = Selection.Skip(setOf("com.app-card"))
+        val goldens = Goldens(
+            "BASE",
+            listOf(
+                "com.infinum.arkive_ArkiveSnapshotTestGenerator_com.app-card_density_ldpi.png",
+                "MyOwnTest_com.app-card.png",
+            ),
+        )
+        assertEquals(Selection.Skip(emptySet()), ShotSelection.keepRecordedGoldens(skip, goldens))
+    }
+
+    @Test
+    fun recordingEverythingIgnoresGoldens() {
+        val all = Selection.All("no previous state")
+        assertEquals(all, ShotSelection.keepRecordedGoldens(all, Goldens("BASE", emptyList())))
+    }
+
+    @Test
+    fun fullRunReasons() {
+        assertEquals(ShotSelection.NEEDS_UI_TREE, ShotSelection.fullRunReason(false, true, 2))
+        assertEquals(ShotSelection.FULL_RUN, ShotSelection.fullRunReason(true, true, 2))
+        assertEquals("several variants in the same run", ShotSelection.fullRunReason(true, false, 2))
+        assertNull(ShotSelection.fullRunReason(true, false, 1))
     }
 
     @Test

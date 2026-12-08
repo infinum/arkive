@@ -2,6 +2,7 @@ package com.infinum.arkive.plugin.tasks
 
 import com.infinum.arkive.metadata.model.IncrementalState
 import com.infinum.arkive.metadata.toJson
+import com.infinum.arkive.plugin.incremental.Goldens
 import com.infinum.arkive.plugin.incremental.InputFingerprint
 import com.infinum.arkive.plugin.incremental.Selection
 import com.infinum.arkive.plugin.incremental.ShotSelection
@@ -10,6 +11,7 @@ import java.io.IOException
 import java.io.UncheckedIOException
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.ConfigurableFileCollection
+import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Classpath
@@ -33,6 +35,12 @@ internal abstract class SelectShotsTask : DefaultTask() {
 
     @get:Input
     abstract val config: Property<String>
+
+    @get:Input
+    abstract val snapshotRetention: Property<String>
+
+    @get:Internal
+    abstract val goldenDir: DirectoryProperty
 
     @get:Internal
     abstract val sourcesFile: RegularFileProperty
@@ -88,16 +96,25 @@ internal abstract class SelectShotsTask : DefaultTask() {
     private fun selectAndWritePending(pending: File): Selection {
         val sources = ShotSelection.readSources(sourcesFile.get().asFile)
         val fingerprint = (sources + InputFingerprint.classpath(testClasspath.files.toList())).toSortedMap()
-        pending.writeText(toJson(IncrementalState(config.get(), fingerprint, emptyMap())))
-        if (forceFull.get()) {
-            return Selection.All(forceFullReason.get())
-        }
-        return ShotSelection.fromState(
+        val decision = ShotSelection.decide(
             stateFile = stateFile.get().asFile,
-            config = config.get(),
-            current = fingerprint,
+            current = IncrementalState(config.get(), fingerprint, emptyMap()),
             attributable = ShotSelection.attributableFileNames(sourceFilesJson.get().asFile),
+            forceFullReason = forceFullReason.get().takeIf { forceFull.get() },
+            goldens = goldens(),
         )
+        pending.writeText(toJson(decision.pending))
+        return decision.selection
+    }
+
+    private fun goldens(): Goldens {
+        val retention = snapshotRetention.get()
+        val fileNames = if (retention == ShotSelection.NO_RETENTION) {
+            emptyList()
+        } else {
+            goldenDir.get().asFile.walkTopDown().filter { it.isFile }.map { it.name }.toList()
+        }
+        return Goldens(retention, fileNames)
     }
 
     companion object {
