@@ -93,6 +93,19 @@ class ComposableAttributionTest {
     fun appFilesExcludeLibraryFiles() =
         assertEquals(emptySet<String>(), ComposableAttribution.appFiles(listOf(lib("Layout", node("x"))), app))
 
+    @Test
+    fun definitionFilesKeepOnlyAppPackages() {
+        val sample = AppPackages(listOf("com.infinum.arkive.sample.components"))
+        val sourceInfos = sequenceOf(
+            "C(ErrorText):Errors.kt#ltqayh",
+            "C(Avatar)N(initials,modifier,size:c#ui.unit.Dp)35@1264L375:Avatars.kt#ltqayh",
+            "CC(Box)N(modifier,contentAlignment,propagateMinConstraints,content)71@3424L131:Box.kt#2w3rfo",
+            "C101@5233L9",
+        )
+
+        assertEquals(setOf("Avatars.kt", "Errors.kt"), ComposableAttribution.definitionFiles(sourceInfos, sample))
+    }
+
     private fun app(name: String, line: Int, file: String, vararg children: SlotGroup): SlotGroup =
         FakeGroup(name, CallLocation(file, line, appHash), children = children.toList())
 

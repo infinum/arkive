@@ -53,6 +53,12 @@ internal object ComposableAttribution {
         return files
     }
 
+    fun definitionFiles(sourceInfos: Sequence<String>, appPackages: AppPackages): Set<String> =
+        sourceInfos
+            .mapNotNull(SourceInfo::definition)
+            .filter { it.packageHash in appPackages }
+            .mapTo(sortedSetOf()) { it.sourceFile }
+
     fun pick(chain: List<SlotGroup>, appPackages: AppPackages): Attribution {
         val appCalls = chain.filter { group ->
             val location = group.location
