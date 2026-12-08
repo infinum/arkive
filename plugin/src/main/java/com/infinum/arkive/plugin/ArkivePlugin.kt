@@ -88,6 +88,7 @@ public class ArkivePlugin : Plugin<Project> {
             engine.wireTestDependencies(project, adapter.testImplementationConfigurationName)
             engine.configureTestTasks(project, adapter.snapshotsPath())
         }
+        IncrementalWiring.orderAfterFingerprints(project)
         val variants = mutableListOf<String>()
         adapter.onVariants { variant ->
             variants += variant

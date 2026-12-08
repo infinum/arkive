@@ -2,6 +2,7 @@ package com.infinum.arkive.plugin.incremental
 
 import com.infinum.arkive.plugin.consumers.ConsumerAdapter
 import com.infinum.arkive.plugin.extensions.ArkiveExtension
+import com.infinum.arkive.plugin.tasks.FingerprintSourcesTask
 import com.infinum.arkive.plugin.tasks.GenerateShowcaseTask
 import com.infinum.arkive.plugin.tasks.SelectShotsTask
 import com.infinum.arkive.plugin.uitree.UiTreeWiring
@@ -12,9 +13,11 @@ import com.infinum.arkive.plugin.utils.capFirst
 import java.io.File
 import java.util.concurrent.Callable
 import org.gradle.api.Project
+import org.gradle.api.Task
 import org.gradle.api.execution.TaskExecutionGraph
 import org.gradle.api.file.FileCollection
 import org.gradle.api.provider.Provider
+import org.gradle.api.tasks.Delete
 import org.gradle.api.tasks.TaskProvider
 import org.gradle.api.tasks.testing.Test
 
@@ -39,6 +42,24 @@ internal object IncrementalWiring {
 
     fun selectTaskName(variant: String): String = "${SelectShotsTask.NAME}${variant.capFirst}"
 
+    fun fingerprintTaskName(variant: String): String = "${FingerprintSourcesTask.NAME}${variant.capFirst}"
+
+    fun orderAfterFingerprints(project: Project) {
+        val extension = project.extensions.getByType(ArkiveExtension::class.java)
+        fun whenEnabled(tasks: () -> Collection<Task>) = Callable {
+            if (extension.incrementalRecording.get()) tasks() else emptyList()
+        }
+        val fingerprints = whenEnabled { project.tasks.withType(FingerprintSourcesTask::class.java).toList() }
+        val deletes = whenEnabled { project.tasks.withType(Delete::class.java).toList() }
+        project.tasks.configureEach { task ->
+            when (task) {
+                is FingerprintSourcesTask -> task.shouldRunAfter(deletes)
+                is Delete -> Unit
+                else -> task.mustRunAfter(fingerprints)
+            }
+        }
+    }
+
     fun registerSelectTask(
         project: Project,
         adapter: ConsumerAdapter,
@@ -50,14 +71,22 @@ internal object IncrementalWiring {
         val incrementalDir = buildDirectory.dir(SelectShotsTask.DIRECTORY)
         val variantDir = incrementalDir.map { it.dir(variant.ifEmpty { "default" }) }
         val testTaskName = adapter.unitTestTaskName(variant)
-        val selectTask = project.tasks.register(selectTaskName(variant), SelectShotsTask::class.java) { task ->
+        val fingerprintTask = project.tasks.register(fingerprintTaskName(variant), FingerprintSourcesTask::class.java) { task ->
             task.group = GenerateShowcaseTask.GROUP
-            task.description = SelectShotsTask.DESCRIPTION
+            task.description = FingerprintSourcesTask.DESCRIPTION
             task.incrementalEnabled.set(extension.incrementalRecording)
-            task.config.set(project.provider { recordingConfig(extension, variant, engineName.get()).key() })
             task.moduleDir.set(project.layout.projectDirectory)
             task.excludedDirs.from(buildDirectory, project.layout.projectDirectory.dir(adapter.snapshotsPath()))
             task.extraFiles.from(rootBuildInputs(project))
+            task.sourcesFile.set(variantDir.map { it.file(FingerprintSourcesTask.FILE) })
+        }
+        val selectTask = project.tasks.register(selectTaskName(variant), SelectShotsTask::class.java) { task ->
+            task.group = GenerateShowcaseTask.GROUP
+            task.description = SelectShotsTask.DESCRIPTION
+            task.dependsOn(fingerprintTask)
+            task.incrementalEnabled.set(extension.incrementalRecording)
+            task.config.set(project.provider { recordingConfig(extension, variant, engineName.get()).key() })
+            task.sourcesFile.set(fingerprintTask.flatMap { it.sourcesFile })
             task.testClasspath.from(Callable { testClasspathOutsideBuildDir(project, testTaskName) })
             task.sourceFilesJson.set(buildDirectory.dir(adapter.kspResourcesPath(variant)).map { it.file(SOURCE_FILES) })
             task.stateFile.set(incrementalDir.map { it.file(STATE_FILE) })

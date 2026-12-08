@@ -4,6 +4,7 @@ import com.infinum.arkive.metadata.fromJson
 import com.infinum.arkive.metadata.model.IncrementalState
 import com.infinum.arkive.metadata.model.SourceFiles
 import java.io.File
+import java.io.IOException
 
 internal data class RecordingConfig(
     val variant: String,
@@ -52,6 +53,10 @@ internal object ShotSelection {
         }
         return ShotSelector.select(previous, config, current, attributable)
     }
+
+    fun readSources(sourcesJson: File): Map<String, String> =
+        runCatching { fromJson<Map<String, String>>(sourcesJson.readText()) }
+            .getOrElse { throw IOException("unreadable ${sourcesJson.name}: ${it.message}", it) }
 
     fun attributableFileNames(sourceFilesJson: File): Set<String> =
         runCatching { fromJson<SourceFiles>(sourceFilesJson.readText()).attributableFileNames.toSet() }

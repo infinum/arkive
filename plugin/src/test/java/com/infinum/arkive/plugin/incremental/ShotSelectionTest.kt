@@ -6,6 +6,7 @@ import com.infinum.arkive.metadata.toJson
 import java.io.File
 import java.io.IOException
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -63,6 +64,19 @@ class ShotSelectionTest {
             Selection.Skip(setOf("a")),
             ShotSelection.fromState(stateFile(toJson(state)), "cfg", fingerprint, setOf("Card.kt")),
         )
+    }
+
+    @Test
+    fun sourcesFingerprintIsRead() {
+        val file = temp.newFile("sources.json").apply { writeText(toJson(fingerprint)) }
+        assertEquals(fingerprint, ShotSelection.readSources(file))
+    }
+
+    @Test
+    fun missingOrCorruptSourcesFingerprintFails() {
+        val corrupt = temp.newFile("corrupt.json").apply { writeText("[") }
+        assertThrows(IOException::class.java) { ShotSelection.readSources(temp.root.resolve("missing.json")) }
+        assertThrows(IOException::class.java) { ShotSelection.readSources(corrupt) }
     }
 
     @Test

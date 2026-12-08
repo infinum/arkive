@@ -10,7 +10,6 @@ import java.io.IOException
 import java.io.UncheckedIOException
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.ConfigurableFileCollection
-import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Classpath
@@ -36,13 +35,7 @@ internal abstract class SelectShotsTask : DefaultTask() {
     abstract val config: Property<String>
 
     @get:Internal
-    abstract val moduleDir: DirectoryProperty
-
-    @get:Internal
-    abstract val excludedDirs: ConfigurableFileCollection
-
-    @get:Internal
-    abstract val extraFiles: ConfigurableFileCollection
+    abstract val sourcesFile: RegularFileProperty
 
     @get:Classpath
     abstract val testClasspath: ConfigurableFileCollection
@@ -93,11 +86,8 @@ internal abstract class SelectShotsTask : DefaultTask() {
     }
 
     private fun selectAndWritePending(pending: File): Selection {
-        val fingerprint = InputFingerprint.of(
-            moduleDir = moduleDir.get().asFile,
-            excludedDirs = excludedDirs.files.toList(),
-            extraFiles = extraFiles.files.toList(),
-        ) + InputFingerprint.classpath(testClasspath.files.toList())
+        val sources = ShotSelection.readSources(sourcesFile.get().asFile)
+        val fingerprint = (sources + InputFingerprint.classpath(testClasspath.files.toList())).toSortedMap()
         pending.writeText(toJson(IncrementalState(config.get(), fingerprint, emptyMap())))
         if (forceFull.get()) {
             return Selection.All(forceFullReason.get())
