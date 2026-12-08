@@ -537,7 +537,13 @@ Details the design relies on:
 - Files: `build/arkive/incremental/state.json` (per module), `<variant>/skip.txt` and
   `<variant>/pending.json` (per variant, so two variants in one invocation don't
   overwrite each other). Never under the golden dir or the showcase output (it gets
-  deployed). Deleting `build/arkive/incremental/` forces the next recording to be full.
+  deployed). Deleting `build/arkive/incremental/` only makes the next recording that
+  actually runs a full one: with no state the skip list is empty, and if the previous one
+  was empty too, the test task stays UP-TO-DATE, `shouldKeepPreviousOutput` returns early
+  and no state is promoted, until some input changes. To force a full recording now,
+  also re-run the test task:
+  `./gradlew :<module>:test<Variant>UnitTest --rerun :<module>:generateShowcase<Variant>`
+  (`testAndroidHostTest` on KMP modules).
 - `selectShots<Variant>` (`SelectShotsTask`, never up-to-date) fingerprints, writes
   `pending.json` (fingerprint, empty `componentFiles`) and `skip.txt`, and logs
   `Arkive: incremental recording — N component(s) kept, re-recording the rest` or
@@ -551,6 +557,7 @@ Details the design relies on:
   CONTENT is a test-task input (`PathSensitivity.NONE`), so a changed selection re-runs
   the test even with no code change. It also clears `build/arkive/uitree/<variant>/` in a
   `doFirst` (`ClearDirectoryAction`), so a crashed re-shot can't pair with a stale tree.
+  The clear runs only when the test task executes, not when it is UP-TO-DATE.
 - `GenerateShowcaseTask` is not build-cacheable (no load, no store) while `pending.json`
   exists: a FROM-CACHE result would skip state promotion. The early return that keeps
   the previous showcase on an empty grab applies only when not every current id is skipped

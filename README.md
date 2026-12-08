@@ -455,8 +455,19 @@ It records everything when:
 
 Each run logs what it decided, e.g.
 `Arkive: incremental recording — 31 component(s) kept, re-recording the rest`.
-`verifyShowcase<Variant>` always verifies everything. To force a full recording, delete
-`build/arkive/incremental/`.
+`verifyShowcase<Variant>` always verifies everything.
+
+To force a full recording now, delete `build/arkive/incremental/` and re-run the
+variant's test task (`testAndroidHostTest` on KMP modules):
+
+```
+rm -rf <module>/build/arkive/incremental
+./gradlew :<module>:test<Variant>UnitTest --rerun :<module>:generateShowcase<Variant>
+```
+
+Deleting the directory alone only makes the next recording that actually runs a full one.
+If nothing changed since the last run, Gradle skips the test task and keeps the current
+showcase, which is already up to date.
 
 ## Snapshot testing
 
