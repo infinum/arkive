@@ -302,7 +302,8 @@ on KMP) afterwards:
 | `BASE` | One golden per component | **Recommended for testing.** A small golden set you can commit |
 | `ALL` | Every snapshot, variants included | You want to verify every variant (consider Git LFS) |
 
-Record goldens with `generateShowcase<Variant>`, commit them, then verify in CI:
+Set `snapshotRetention` to `BASE` (or `ALL`), record goldens with
+`generateShowcase<Variant>`, commit them, then verify in CI:
 
 ```
 ./gradlew verifyShowcase<Variant>
@@ -312,10 +313,12 @@ Record goldens with `generateShowcase<Variant>`, commit them, then verify in CI:
 delta image and an accept command. Missing goldens (new components) fail too. When a change
 is intentional, re-run `generateShowcase<Variant>` and commit the updated goldens.
 
-Run it in its **own Gradle invocation**. It narrows the module's unit-test task to Arkive's
-generated test for the whole invocation, so it can't be combined with `check`, `build`,
-`generateShowcase<Variant>` or anything else that runs those tests. The build fails fast
-and tells you if you try.
+Run it in its **own Gradle invocation**. For the whole invocation it narrows the module's
+unit-test task to Arkive's generated test. Combined with `check`, `build`, `test`,
+`generateShowcase<Variant>` or the engine's record task, the build fails fast and tells you
+why. It can't detect the unit-test task itself (`test<Variant>UnitTest`, or
+`testAndroidHostTest` on KMP): requested together with `verifyShowcase`, that task silently
+runs only Arkive's test.
 
 ### Already using Roborazzi or Paparazzi?
 
