@@ -41,6 +41,18 @@ internal object ComposableAttribution {
         return visitor.result
     }
 
+    fun appFiles(roots: List<SlotGroup>, appPackages: AppPackages): Set<String> {
+        val files = sortedSetOf<String>()
+        fun walk(group: SlotGroup) {
+            val location = group.location
+            val file = location?.sourceFile
+            if (file != null && location.packageHash in appPackages) files.add(file)
+            group.children.forEach(::walk)
+        }
+        roots.forEach(::walk)
+        return files
+    }
+
     fun pick(chain: List<SlotGroup>, appPackages: AppPackages): Attribution {
         val appCalls = chain.filter { group ->
             val location = group.location

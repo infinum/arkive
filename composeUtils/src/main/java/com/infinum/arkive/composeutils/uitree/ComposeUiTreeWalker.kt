@@ -66,6 +66,7 @@ internal class ComposeUiTreeWalker(
             width = rootInfo.width / density,
             height = rootInfo.height / density,
             root = UiTreePruning.prune(attachHostedViews(root, rootInfo, density)),
+            files = ComposableAttribution.appFiles(slotRoots, appPackages).toList(),
         )
     }
 

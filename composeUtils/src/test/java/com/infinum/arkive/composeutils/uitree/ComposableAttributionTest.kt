@@ -79,6 +79,23 @@ class ComposableAttributionTest {
         assertEquals(Attribution("BasicText", null, emptyList()), ComposableAttribution.attribute(listOf(inLib), app)["n"])
     }
 
+    @Test
+    fun appFilesCoverGroupsThatEmitNoNode() {
+        val tree = lib(
+            "Preview",
+            app("Screen", 1, "Screen.kt", app("rememberState", 2, "State.kt"), app("Row", 3, "Buttons.kt", node("row"))),
+        )
+
+        assertEquals(setOf("Screen.kt", "State.kt", "Buttons.kt"), ComposableAttribution.appFiles(listOf(tree), app))
+    }
+
+    @Test
+    fun appFilesExcludeLibraryFiles() =
+        assertEquals(emptySet<String>(), ComposableAttribution.appFiles(listOf(lib("Layout", node("x"))), app))
+
+    private fun app(name: String, line: Int, file: String, vararg children: SlotGroup): SlotGroup =
+        FakeGroup(name, CallLocation(file, line, appHash), children = children.toList())
+
     private fun app(name: String, line: Int, vararg children: SlotGroup): SlotGroup =
         FakeGroup(name, CallLocation("Buttons.kt", line, appHash), children = children.toList())
 
