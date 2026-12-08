@@ -217,6 +217,9 @@ public class ArkivePlugin : Plugin<Project> {
                 // selection is final by then.
                 task.dependsOn(selection.engine.recordTaskName(adapter, variant))
                 task.dependsOn(selectShots)
+                task.skipFile.set(selectShots.flatMap { it.skipFile })
+                task.pendingFile.set(selectShots.flatMap { it.pendingFile })
+                task.stateFile.set(selectShots.flatMap { it.stateFile })
                 // Only what the task actually reads. Declaring a broader tree (e.g. the
                 // project dir) makes every unrelated task's output an undeclared input,
                 // which strict Gradle validation rejects when they share an invocation.

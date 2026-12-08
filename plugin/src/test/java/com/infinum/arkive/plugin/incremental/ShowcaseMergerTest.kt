@@ -1,0 +1,267 @@
+package com.infinum.arkive.plugin.incremental
+
+import com.infinum.arkive.metadata.model.Component
+import com.infinum.arkive.metadata.model.ComponentVariant
+import com.infinum.arkive.metadata.model.IncrementalState
+import com.infinum.arkive.metadata.model.ShowcaseItem
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class ShowcaseMergerTest {
+
+    @get:Rule
+    val temp = TemporaryFolder()
+
+    private fun component(id: String) =
+        Component(id, id, id, "com.app", "File.kt", "", emptyList(), emptyList())
+
+    private fun variant(id: String, value: String, tree: String? = null) =
+        ComponentVariant("density", value, "images/${id}_density_$value.png", tree)
+
+    private fun item(id: String, variants: List<ComponentVariant> = emptyList(), tree: String? = null) =
+        ShowcaseItem(component(id), "images/$id.png", variants, tree)
+
+    @Test
+    fun skippedIdKeepsPreviousItem() {
+        val prevA = item("a", listOf(variant("a", "ldpi")))
+
+        val result = ShowcaseMerger.merge(
+            fresh = emptyList(),
+            previous = listOf(prevA),
+            skipped = setOf("a"),
+            currentIds = listOf("a"),
+        )
+
+        assertEquals(listOf(prevA), result.items)
+        assertEquals(emptySet<String>(), result.missingSkipped)
+    }
+
+    @Test
+    fun skippedIdKeepsPreviousItemEvenWhenFreshExists() {
+        val prevA = item("a", listOf(variant("a", "ldpi"), variant("a", "xxhdpi")))
+        val freshA = item("a")
+
+        val result = ShowcaseMerger.merge(
+            fresh = listOf(freshA),
+            previous = listOf(prevA),
+            skipped = setOf("a"),
+            currentIds = listOf("a"),
+        )
+
+        assertEquals(listOf(prevA), result.items)
+    }
+
+    @Test
+    fun nonSkippedIdUsesFreshOnly() {
+        val prevB = item("b", listOf(variant("b", "ldpi")))
+        val prevC = item("c", listOf(variant("c", "ldpi")))
+        val freshC = item("c")
+
+        val result = ShowcaseMerger.merge(
+            fresh = listOf(freshC),
+            previous = listOf(prevB, prevC),
+            skipped = emptySet(),
+            currentIds = listOf("b", "c"),
+        )
+
+        assertEquals(listOf(freshC), result.items)
+        assertEquals(emptySet<String>(), result.missingSkipped)
+    }
+
+    @Test
+    fun removedComponentIsDropped() {
+        val freshA = item("a")
+
+        val result = ShowcaseMerger.merge(
+            fresh = listOf(freshA),
+            previous = listOf(item("c")),
+            skipped = setOf("c"),
+            currentIds = listOf("a"),
+        )
+
+        assertEquals(listOf(freshA), result.items)
+        assertEquals(emptySet<String>(), result.missingSkipped)
+    }
+
+    @Test
+    fun skippedIdWithoutPreviousItemInvalidatesState() {
+        val result = ShowcaseMerger.merge(
+            fresh = emptyList(),
+            previous = emptyList(),
+            skipped = setOf("d"),
+            currentIds = listOf("d"),
+        )
+
+        assertEquals(emptyList<ShowcaseItem>(), result.items)
+        assertEquals(setOf("d"), result.missingSkipped)
+    }
+
+    @Test
+    fun skippedIdWithoutPreviousItemFallsBackToFreshAndStillInvalidates() {
+        val freshD = item("d")
+
+        val result = ShowcaseMerger.merge(
+            fresh = listOf(freshD),
+            previous = emptyList(),
+            skipped = setOf("d"),
+            currentIds = listOf("d"),
+        )
+
+        assertEquals(listOf(freshD), result.items)
+        assertEquals(setOf("d"), result.missingSkipped)
+    }
+
+    @Test
+    fun itemsFollowCurrentIdsOrder() {
+        val prevA = item("a")
+        val freshB = item("b")
+        val freshC = item("c")
+
+        val result = ShowcaseMerger.merge(
+            fresh = listOf(freshC, freshB),
+            previous = listOf(prevA),
+            skipped = setOf("a"),
+            currentIds = listOf("b", "a", "c"),
+        )
+
+        assertEquals(listOf(freshB, prevA, freshC), result.items)
+    }
+
+    @Test
+    fun keptIdsAreSkippedIdsServedFromThePreviousShowcase() {
+        val result = ShowcaseMerger.merge(
+            fresh = listOf(item("b"), item("d")),
+            previous = listOf(item("a")),
+            skipped = setOf("a", "d"),
+            currentIds = listOf("a", "b", "d"),
+        )
+
+        assertEquals(setOf("a"), ShowcaseMerger.keptIds(result, setOf("a", "d")))
+    }
+
+    @Test
+    fun componentFilesNeedEveryShotsTree() {
+        val trees = mapOf(
+            "uitree/a.json" to listOf("Card.kt"),
+            "uitree/a_density_ldpi.json" to null,
+            "uitree/b.json" to listOf("Theme.kt", "Button.kt"),
+            "uitree/b_density_ldpi.json" to listOf("Button.kt", "Row.kt"),
+        )
+        val a = item("a", listOf(variant("a", "ldpi", "uitree/a_density_ldpi.json")), "uitree/a.json")
+        val b = item("b", listOf(variant("b", "ldpi", "uitree/b_density_ldpi.json")), "uitree/b.json")
+
+        val files = componentFiles(listOf(a, b)) { trees[it] }
+
+        assertEquals(mapOf("b" to listOf("Button.kt", "Row.kt", "Theme.kt")), files)
+    }
+
+    @Test
+    fun componentFilesNeedATreePathOnEveryShot() {
+        val a = item("a", listOf(variant("a", "ldpi")), "uitree/a.json")
+        val b = item("b")
+
+        assertEquals(emptyMap<String, List<String>>(), componentFiles(listOf(a, b)) { listOf("Card.kt") })
+    }
+
+    @Test
+    fun componentFilesLeaveOutAnEmptyUnion() {
+        val a = item("a", tree = "uitree/a.json")
+
+        assertEquals(emptyMap<String, List<String>>(), componentFiles(listOf(a)) { emptyList() })
+    }
+
+    @Test
+    fun unreadableTreesHaveNoFiles() {
+        val valid = temp.newFile("valid.json").apply { writeText("""{"id": "a", "files": ["Card.kt"]}""") }
+        val noFiles = temp.newFile("no-files.json").apply { writeText("""{"id": "a"}""") }
+        val malformed = temp.newFile("malformed.json").apply { writeText("{not json") }
+
+        assertEquals(listOf("Card.kt"), treeFiles(valid))
+        assertNull(treeFiles(noFiles))
+        assertNull(treeFiles(malformed))
+        assertNull(treeFiles(File(temp.root, "missing.json")))
+    }
+
+    @Test
+    fun keptIdsCarryTheirPreviousEntries() {
+        val pending = IncrementalState("cfg", mapOf("Card.kt" to "2"), emptyMap())
+        val previous = IncrementalState(
+            "cfg",
+            mapOf("Card.kt" to "1"),
+            mapOf("a" to listOf("Avatar.kt"), "b" to listOf("Card.kt"), "gone" to listOf("Gone.kt")),
+        )
+        val merge = MergeResult(listOf(item("a"), item("b")), missingSkipped = emptySet())
+
+        val promoted = ShowcaseMerger.promotedState(
+            pending = pending,
+            previous = previous,
+            merge = merge,
+            keptIds = setOf("a"),
+            freshFiles = mapOf("b" to listOf("Card.kt", "Row.kt")),
+        )
+
+        assertEquals(
+            pending.copy(componentFiles = mapOf("a" to listOf("Avatar.kt"), "b" to listOf("Card.kt", "Row.kt"))),
+            promoted,
+        )
+    }
+
+    @Test
+    fun missingSkippedMeansNoPromotion() {
+        val pending = IncrementalState("cfg", mapOf("Card.kt" to "1"), emptyMap())
+        val merge = MergeResult(listOf(item("a")), missingSkipped = setOf("d"))
+
+        assertNull(
+            ShowcaseMerger.promotedState(
+                pending = pending,
+                previous = null,
+                merge = merge,
+                keptIds = emptySet(),
+                freshFiles = mapOf("a" to listOf("Card.kt")),
+            ),
+        )
+    }
+
+    @Test
+    fun missingPendingMeansNoPromotion() {
+        val merge = MergeResult(listOf(item("a")), missingSkipped = emptySet())
+
+        assertNull(
+            ShowcaseMerger.promotedState(
+                pending = null,
+                previous = null,
+                merge = merge,
+                keptIds = emptySet(),
+                freshFiles = mapOf("a" to listOf("Card.kt")),
+            ),
+        )
+    }
+
+    @Test
+    fun unreferencedImagesAndTreesArePruned() {
+        val showcase = temp.newFolder("showcase")
+        listOf("images/a.png", "images/a_density_ldpi.png", "images/stale.png", "uitree/a.json", "uitree/stale.json")
+            .forEach { path -> showcase.resolve(path).apply { parentFile.mkdirs() }.writeText("x") }
+        val a = item("a", listOf(variant("a", "ldpi")), "uitree/a.json")
+
+        ShowcaseMerger.pruneUnreferenced(showcase, listOf(a))
+
+        assertEquals(listOf("a.png", "a_density_ldpi.png"), showcase.resolve("images").list()!!.sorted())
+        assertEquals(listOf("a.json"), showcase.resolve("uitree").list()!!.sorted())
+    }
+
+    @Test
+    fun previousItemsWithMissingFilesAreUnusable() {
+        val showcase = temp.newFolder("showcase")
+        listOf("images/a.png", "uitree/a.json", "images/b.png")
+            .forEach { path -> showcase.resolve(path).apply { parentFile.mkdirs() }.writeText("x") }
+        val a = item("a", tree = "uitree/a.json")
+        val b = item("b", listOf(variant("b", "ldpi")))
+
+        assertEquals(listOf(a), ShowcaseMerger.intactItems(showcase, listOf(a, b)))
+    }
+}

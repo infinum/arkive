@@ -1,9 +1,16 @@
 package com.infinum.arkive.plugin.tasks
 
+import com.infinum.arkive.metadata.fromJson
 import com.infinum.arkive.metadata.model.ArkiveModule
+import com.infinum.arkive.metadata.model.IncrementalState
 import com.infinum.arkive.metadata.model.ShowcaseItem
+import com.infinum.arkive.metadata.toJson
 import com.infinum.arkive.plugin.extensions.SnapshotRetention
 import com.infinum.arkive.plugin.generators.ShowcaseGeneratorImpl
+import com.infinum.arkive.plugin.incremental.MergeResult
+import com.infinum.arkive.plugin.incremental.ShowcaseMerger
+import com.infinum.arkive.plugin.incremental.componentFiles
+import com.infinum.arkive.plugin.incremental.treeFiles
 import com.infinum.arkive.plugin.services.GrabbedSnapshot
 import com.infinum.arkive.plugin.services.KSPMetaDataLoader
 import com.infinum.arkive.plugin.services.SnapshotsGrabberImpl
@@ -14,10 +21,13 @@ import java.io.File
 import org.gradle.api.GradleException
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.FileTree
+import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.tasks.CacheableTask
 import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.Internal
+import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
@@ -83,6 +93,23 @@ internal abstract class GenerateShowcaseTask : SourceTask() {
     @get:Input
     var uiTreeEnabled = true
 
+    @get:InputFile
+    @get:Optional
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val skipFile: RegularFileProperty
+
+    @get:Internal
+    abstract val pendingFile: RegularFileProperty
+
+    @get:Internal
+    abstract val stateFile: RegularFileProperty
+
+    init {
+        outputs.doNotCacheIf("incremental merge reads previous output") { task ->
+            (task as GenerateShowcaseTask).skippedIds().isNotEmpty()
+        }
+    }
+
     // NOTE: the engine's record-task dependency is wired at registration (ArkivePlugin.
     // addTaskWithVariant). Never register listeners from this class's init — tasks can
     // be realized lazily from guarded contexts (e.g. findByName inside a projectsEvaluated
@@ -90,19 +117,13 @@ internal abstract class GenerateShowcaseTask : SourceTask() {
 
     @TaskAction
     fun doOnRun() {
+        val outputDir = outputDirectory.get().asFile
+        val skipped = skippedIds()
         val snapshotsGrabber = SnapshotsGrabberImpl(
             snapshotsDir = moduleDirectory.get().asFile.resolve(snapshotsPath),
             logger = logger,
         )
         val metadataLoader = KSPMetaDataLoader(buildDir.get().asFile, kspResourcesPath)
-        val generator = ShowcaseGeneratorImpl(
-            onMissingSnapshot = { id ->
-                logger.warn("Arkive: no snapshot recorded for component '$id' — excluded from the showcase")
-            },
-            onMalformedVariant = { snapshot ->
-                logger.warn("Arkive: unrecognized variant snapshot name '$snapshot' — skipped")
-            },
-        )
         val writer = ShowcaseWriterImpl()
 
         val grabbed = snapshotsGrabber.grabSnapshots(
@@ -113,7 +134,7 @@ internal abstract class GenerateShowcaseTask : SourceTask() {
         // re-run where the recording task was up-to-date (nothing new recorded), the
         // golden directory is legitimately empty. Regenerating from zero snapshots would
         // overwrite a perfectly good showcase with an empty one; keep the previous output.
-        val previousOutput = outputDirectory.get().asFile.resolve(ARKIVE_SHOWCASE_FILE_NAME)
+        val previousOutput = outputDir.resolve(ARKIVE_SHOWCASE_FILE_NAME)
         if (grabbed.isEmpty() && previousOutput.exists()) {
             logger.warn(
                 "Arkive: no new snapshots to consume — keeping the previously generated " +
@@ -127,17 +148,23 @@ internal abstract class GenerateShowcaseTask : SourceTask() {
 
         val uiTreeGrabber = UiTreeGrabber(buildDir.get().asFile.resolve(uiTreePath))
         val uiTrees = if (uiTreeEnabled) uiTreeGrabber.available() else emptyMap()
-        val moduleItems = generator.generateShowcase(
+        val freshItems = showcaseGenerator(skipped).generateShowcase(
             grabbed.map { it.relativePath },
             metadata,
             uiTreeGrabber.relativePaths(uiTrees),
+        )
+        val merged = ShowcaseMerger.merge(
+            fresh = freshItems,
+            previous = previousItems(previousOutput),
+            skipped = skipped,
+            currentIds = metadata.components.map { it.id },
         )
 
         // Per-component resilience must not compound into a silent total failure: if the
         // processor collected components but not a single snapshot matched, recording
         // broke wholesale (theme, engine/AGP mismatch, OOM in the test JVM) and an empty
         // showcase would sail through CI and deploy. Fail loudly instead.
-        if (metadata.components.isNotEmpty() && moduleItems.isEmpty()) {
+        if (metadata.components.isNotEmpty() && merged.items.isEmpty()) {
             throw GradleException(
                 "Arkive: recording produced no usable snapshot for any of the " +
                     "${metadata.components.size} collected component(s) — the showcase " +
@@ -146,16 +173,69 @@ internal abstract class GenerateShowcaseTask : SourceTask() {
             )
         }
 
-        val pairedTrees = uiTreeGrabber.copyReferenced(moduleItems, uiTrees, outputDirectory.get().asFile)
+        val keptIds = ShowcaseMerger.keptIds(merged, skipped)
+        val reshotItems = merged.items.filter { it.component.id !in keptIds }
+        val pairedTrees = uiTreeGrabber.copyReferenced(reshotItems, uiTrees, outputDir)
         logger.info("Arkive: paired $pairedTrees ui tree(s) with the showcase")
-        applyRetention(grabbed, moduleItems)
+        applyRetention(grabbed, merged.items)
         writer.write(
-            outputDir = outputDirectory.get().asFile,
-            module = ArkiveModule(moduleName, moduleItems, designFileKey.takeIf { it.isNotEmpty() }, skins),
+            outputDir = outputDir,
+            module = ArkiveModule(moduleName, merged.items, designFileKey.takeIf { it.isNotEmpty() }, skins),
         )
+        ShowcaseMerger.pruneUnreferenced(outputDir, merged.items)
 
         logger.warn("Showcase written to ${previousOutput.absolutePath}")
+        promoteState(merged, keptIds, reshotItems, outputDir)
     }
+
+    private fun showcaseGenerator(skipped: Set<String>) =
+        ShowcaseGeneratorImpl(
+            onMissingSnapshot = { id ->
+                if (id !in skipped) {
+                    logger.warn("Arkive: no snapshot recorded for component '$id' — excluded from the showcase")
+                }
+            },
+            onMalformedVariant = { snapshot ->
+                logger.warn("Arkive: unrecognized variant snapshot name '$snapshot' — skipped")
+            },
+        )
+
+    private fun skippedIds(): Set<String> =
+        skipFile.orNull?.asFile
+            ?.takeIf { it.isFile }
+            ?.readLines()
+            ?.map(String::trim)
+            ?.filter(String::isNotEmpty)
+            ?.toSet()
+            .orEmpty()
+
+    private fun previousItems(showcase: File): List<ShowcaseItem> {
+        val items = runCatching { fromJson<ArkiveModule>(showcase.readText()).items }.getOrDefault(emptyList())
+        return ShowcaseMerger.intactItems(showcase.parentFile, items)
+    }
+
+    private fun promoteState(merged: MergeResult, keptIds: Set<String>, reshotItems: List<ShowcaseItem>, outputDir: File) {
+        val state = stateFile.orNull?.asFile ?: return
+        val promoted = ShowcaseMerger.promotedState(
+            pending = readState(pendingFile.orNull?.asFile),
+            previous = readState(state),
+            merge = merged,
+            keptIds = keptIds,
+            freshFiles = componentFiles(reshotItems) { path -> treeFiles(outputDir.resolve(path)) },
+        )
+        if (promoted != null) {
+            state.parentFile.mkdirs()
+            state.writeText(toJson(promoted))
+            return
+        }
+        state.delete()
+        if (merged.missingSkipped.isNotEmpty()) {
+            logger.warn("Arkive: showcase incomplete — next run re-records everything")
+        }
+    }
+
+    private fun readState(file: File?): IncrementalState? =
+        file?.takeIf { it.isFile }?.let { runCatching { fromJson<IncrementalState>(it.readText()) }.getOrNull() }
 
     /**
      * Decides which recorded snapshots survive in Paparazzi's golden directory after the

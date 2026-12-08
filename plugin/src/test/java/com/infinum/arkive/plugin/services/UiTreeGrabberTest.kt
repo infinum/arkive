@@ -36,13 +36,11 @@ class UiTreeGrabberTest {
     }
 
     @Test
-    fun onlyReferencedTreesAreCopiedAndStaleOnesRemoved() {
+    fun onlyReferencedTreesAreCopied() {
         val source = folder.newFolder("trees")
         val showcase = folder.newFolder("showcase")
         File(source, "com-app-card.json").writeText("{\"id\": \"com-app-card\"}")
         File(source, "com-app-orphan.json").writeText("{}")
-        File(showcase, "uitree").mkdirs()
-        File(showcase, "uitree/stale.json").writeText("{}")
         val grabber = UiTreeGrabber(source)
         val item = ShowcaseItem(
             component = Component("com-app-card", "Card", "PreviewCard", "com.app", "Card.kt", "", emptyList(), emptyList()),
