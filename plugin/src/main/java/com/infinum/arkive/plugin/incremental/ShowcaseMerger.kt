@@ -30,6 +30,14 @@ internal object ShowcaseMerger {
         return MergeResult(items, missingSkipped)
     }
 
+    fun shouldKeepPreviousOutput(
+        grabbedEmpty: Boolean,
+        previousExists: Boolean,
+        currentIds: List<String>,
+        skipped: Set<String>,
+    ): Boolean =
+        grabbedEmpty && previousExists && !(skipped.isNotEmpty() && skipped.containsAll(currentIds))
+
     fun keptIds(result: MergeResult, skipped: Set<String>): Set<String> =
         result.items
             .map { it.component.id }

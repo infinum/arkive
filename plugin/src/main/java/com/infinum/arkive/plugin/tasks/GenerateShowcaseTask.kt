@@ -106,7 +106,7 @@ internal abstract class GenerateShowcaseTask : SourceTask() {
 
     init {
         outputs.doNotCacheIf("incremental merge reads previous output") { task ->
-            (task as GenerateShowcaseTask).skippedIds().isNotEmpty()
+            (task as GenerateShowcaseTask).pendingFile.orNull?.asFile?.isFile == true
         }
     }
 
@@ -130,21 +130,22 @@ internal abstract class GenerateShowcaseTask : SourceTask() {
             outputDir = outputDirectory.get().dir(IMAGES_OUTPUT_PATH).asFile,
         )
 
+        logger.warn("Loading metadata for variant: $variant")
+        val metadata = metadataLoader.loadMetaData()
+        val currentIds = metadata.components.map { it.id }
+
         // Under snapshotRetention NONE this task CONSUMES the goldens it grabs — so on a
         // re-run where the recording task was up-to-date (nothing new recorded), the
         // golden directory is legitimately empty. Regenerating from zero snapshots would
         // overwrite a perfectly good showcase with an empty one; keep the previous output.
         val previousOutput = outputDir.resolve(ARKIVE_SHOWCASE_FILE_NAME)
-        if (grabbed.isEmpty() && previousOutput.exists()) {
+        if (ShowcaseMerger.shouldKeepPreviousOutput(grabbed.isEmpty(), previousOutput.exists(), currentIds, skipped)) {
             logger.warn(
                 "Arkive: no new snapshots to consume — keeping the previously generated " +
                     "showcase at ${previousOutput.absolutePath}",
             )
             return
         }
-
-        logger.warn("Loading metadata for variant: $variant")
-        val metadata = metadataLoader.loadMetaData()
 
         val uiTreeGrabber = UiTreeGrabber(buildDir.get().asFile.resolve(uiTreePath))
         val uiTrees = if (uiTreeEnabled) uiTreeGrabber.available() else emptyMap()
@@ -157,7 +158,7 @@ internal abstract class GenerateShowcaseTask : SourceTask() {
             fresh = freshItems,
             previous = previousItems(previousOutput),
             skipped = skipped,
-            currentIds = metadata.components.map { it.id },
+            currentIds = currentIds,
         )
 
         // Per-component resilience must not compound into a silent total failure: if the
@@ -165,6 +166,7 @@ internal abstract class GenerateShowcaseTask : SourceTask() {
         // broke wholesale (theme, engine/AGP mismatch, OOM in the test JVM) and an empty
         // showcase would sail through CI and deploy. Fail loudly instead.
         if (metadata.components.isNotEmpty() && merged.items.isEmpty()) {
+            stateFile.orNull?.asFile?.delete()
             throw GradleException(
                 "Arkive: recording produced no usable snapshot for any of the " +
                     "${metadata.components.size} collected component(s) — the showcase " +

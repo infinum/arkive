@@ -4,9 +4,12 @@ import com.infinum.arkive.plugin.consumers.ConsumerAdapter
 import com.infinum.arkive.plugin.extensions.ArkiveExtension
 import com.infinum.arkive.plugin.tasks.GenerateShowcaseTask
 import com.infinum.arkive.plugin.tasks.SelectShotsTask
+import com.infinum.arkive.plugin.uitree.UiTreeWiring
 import com.infinum.arkive.plugin.utils.ArkiveVersion
+import com.infinum.arkive.plugin.utils.ClearDirectoryAction
 import com.infinum.arkive.plugin.utils.SkipListArgumentProvider
 import com.infinum.arkive.plugin.utils.capFirst
+import java.io.File
 import java.util.concurrent.Callable
 import org.gradle.api.Project
 import org.gradle.api.execution.TaskExecutionGraph
@@ -81,6 +84,9 @@ internal object IncrementalWiring {
         showcaseVariants.forEach { variant ->
             val selectTask = project.tasks.findByName(selectTaskName(variant)) as? SelectShotsTask
             val testTask = project.tasks.findByName(adapter.unitTestTaskName(variant)) as? Test
+            if (selectTask != null) {
+                testTask?.doFirst(ClearDirectoryAction(uiTreeDirectory(project, variant)))
+            }
             when {
                 selectTask == null -> Unit
                 fullRunReason != null -> {
@@ -104,6 +110,9 @@ internal object IncrementalWiring {
             FULL_RUN_TASKS.mapNotNull(project.tasks::findByName).any(graph::hasTask) -> ShotSelection.FULL_RUN
             else -> null
         }
+
+    private fun uiTreeDirectory(project: Project, variant: String): File =
+        project.layout.buildDirectory.dir(UiTreeWiring.relativeDirectory(variant)).get().asFile
 
     private fun recordingConfig(extension: ArkiveExtension, variant: String, engineName: String) =
         RecordingConfig(

@@ -78,14 +78,18 @@ internal abstract class SelectShotsTask : DefaultTask() {
         val selection = try {
             selectAndWritePending(pending)
         } catch (e: IOException) {
-            pending.delete()
-            ShotSelection.fingerprintFailed(e)
+            discardState(pending, e)
         } catch (e: UncheckedIOException) {
-            pending.delete()
-            ShotSelection.fingerprintFailed(e)
+            discardState(pending, e)
         }
         skip.writeText(ShotSelection.skipList(selection))
         logger.warn(ShotSelection.message(selection))
+    }
+
+    private fun discardState(pending: File, error: Exception): Selection {
+        pending.delete()
+        stateFile.get().asFile.delete()
+        return ShotSelection.fingerprintFailed(error)
     }
 
     private fun selectAndWritePending(pending: File): Selection {

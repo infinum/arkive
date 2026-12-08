@@ -6,7 +6,9 @@ import com.infinum.arkive.metadata.model.IncrementalState
 import com.infinum.arkive.metadata.model.ShowcaseItem
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -239,6 +241,25 @@ class ShowcaseMergerTest {
                 freshFiles = mapOf("a" to listOf("Card.kt")),
             ),
         )
+    }
+
+    @Test
+    fun withoutSkipListAnEmptyGrabKeepsAnExistingShowcase() {
+        assertTrue(ShowcaseMerger.shouldKeepPreviousOutput(true, true, listOf("a"), emptySet()))
+        assertTrue(ShowcaseMerger.shouldKeepPreviousOutput(true, true, emptyList(), emptySet()))
+        assertFalse(ShowcaseMerger.shouldKeepPreviousOutput(true, false, listOf("a"), emptySet()))
+        assertFalse(ShowcaseMerger.shouldKeepPreviousOutput(false, true, listOf("a"), emptySet()))
+    }
+
+    @Test
+    fun anEmptyGrabKeepsTheShowcaseWhenSomeCurrentIdWasNotSkipped() {
+        assertTrue(ShowcaseMerger.shouldKeepPreviousOutput(true, true, listOf("a", "b"), setOf("a", "removed")))
+    }
+
+    @Test
+    fun anEmptyGrabMergesWhenEveryCurrentIdWasSkipped() {
+        assertFalse(ShowcaseMerger.shouldKeepPreviousOutput(true, true, listOf("a", "b"), setOf("a", "b", "removed")))
+        assertFalse(ShowcaseMerger.shouldKeepPreviousOutput(true, true, emptyList(), setOf("removed")))
     }
 
     @Test
