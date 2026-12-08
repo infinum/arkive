@@ -33,6 +33,7 @@ internal class SourceFilesSpec(
 
     private fun KSFile.toFacts() = FileFacts(
         fileName = fileName,
+        packageName = packageName.asString(),
         declarations = declarations.map { it.toFacts() }.toList(),
     )
 

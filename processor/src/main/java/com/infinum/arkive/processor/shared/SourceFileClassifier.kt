@@ -12,6 +12,7 @@ internal data class DeclarationFacts(
 
 internal data class FileFacts(
     val fileName: String,
+    val packageName: String,
     val declarations: List<DeclarationFacts>,
 )
 
@@ -22,7 +23,10 @@ internal object SourceFileClassifier {
         files
             .filter { it.fileName.endsWith(KOTLIN_EXTENSION) }
             .groupBy { it.fileName }
-            .filterValues { sameNamed -> sameNamed.all { file -> file.declarations.all { it.isAttributable } } }
+            .filterValues { sameNamed -> sameNamed.all(::isAttributable) }
             .keys
             .sorted()
+
+    private fun isAttributable(file: FileFacts): Boolean =
+        file.packageName.isNotEmpty() && file.declarations.all { it.isAttributable }
 }
