@@ -1,0 +1,81 @@
+package com.infinum.arkive.plugin.incremental
+
+import com.infinum.arkive.metadata.model.IncrementalState
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class ShotSelectorTest {
+
+    private val attributable = setOf("Card.kt", "Screen.kt", "Other.kt")
+
+    private val fingerprint = mapOf(
+        "src/main/Card.kt" to "1",
+        "src/main/Screen.kt" to "2",
+        "src/main/Other.kt" to "3",
+        "src/main/res/values/strings.xml" to "4",
+        "classpath:/x.jar" to "5",
+    )
+
+    private val previous = IncrementalState(
+        config = "cfg",
+        fingerprint = fingerprint,
+        componentFiles = mapOf(
+            "a" to listOf("Card.kt"),
+            "b" to listOf("Screen.kt", "Card.kt"),
+            "c" to listOf("Other.kt"),
+        ),
+    )
+
+    private fun select(
+        current: Map<String, String>,
+        state: IncrementalState? = previous,
+        config: String = "cfg",
+        attributableFiles: Set<String> = attributable,
+    ) = ShotSelector.select(state, config, current, attributableFiles)
+
+    @Test
+    fun noPreviousStateSelectsAll() {
+        assertEquals(Selection.All, select(fingerprint, state = null))
+    }
+
+    @Test
+    fun configChangeSelectsAll() {
+        assertEquals(Selection.All, select(fingerprint, config = "other"))
+    }
+
+    @Test
+    fun unattributableChangeSelectsAll() {
+        val current = fingerprint + ("src/main/res/values/strings.xml" to "changed")
+        assertEquals(Selection.All, select(current))
+    }
+
+    @Test
+    fun removedFileCountsAsChanged() {
+        val state = previous.copy(fingerprint = fingerprint + ("src/main/Gone.kt" to "9"))
+        assertEquals(Selection.All, select(fingerprint, state = state))
+    }
+
+    @Test
+    fun attributableChangeSkipsUntouched() {
+        val current = fingerprint + ("src/main/Card.kt" to "changed")
+        assertEquals(Selection.Skip(setOf("c")), select(current))
+    }
+
+    @Test
+    fun noChangeSkipsEverythingKnown() {
+        assertEquals(Selection.Skip(setOf("a", "b", "c")), select(fingerprint))
+    }
+
+    @Test
+    fun classpathChangeSelectsAll() {
+        val current = fingerprint + ("classpath:/x.jar" to "changed")
+        assertEquals(Selection.All, select(current))
+    }
+
+    @Test
+    fun extraKeyIsNeverAttributableEvenWithKtExtension() {
+        val state = previous.copy(fingerprint = fingerprint + ("extra:buildSrc/src/main/kotlin/Card.kt" to "1"))
+        val current = fingerprint + ("extra:buildSrc/src/main/kotlin/Card.kt" to "changed")
+        assertEquals(Selection.All, select(current, state = state))
+    }
+}
