@@ -3,6 +3,8 @@ package com.infinum.arkive.plugin.services
 import java.io.File
 import java.net.BindException
 import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.ServerSocket
 import java.net.Socket
 import java.net.URL
 import org.junit.After
@@ -128,15 +130,41 @@ class ShowcaseServerTest {
         }
     }
 
+    @Test
+    fun portHeldByAWildcardListenerIsRefused() {
+        // macOS/Windows let a specific-address bind coexist with another app's wildcard
+        // listener, so `localhost` would silently reach the other app.
+        ServerSocket().use { other ->
+            other.bind(InetSocketAddress(0))
+            assertThrows(BindException::class.java) {
+                ShowcaseServer(root, other.localPort).start()
+            }
+        }
+    }
+
+    @Test
+    fun foreignHostIsRejected() {
+        // DNS rebinding: a page on evil.example resolved to 127.0.0.1 sends its own Host.
+        assertTrue(rawStatusLine("/", host = "evil.example").contains(" 403 "))
+        assertTrue(rawStatusLine("/", host = "evil.example:$port").contains(" 403 "))
+    }
+
+    @Test
+    fun loopbackHostsAreAccepted() {
+        assertTrue(rawStatusLine("/", host = "localhost:$port").contains(" 200 "))
+        assertTrue(rawStatusLine("/", host = "127.0.0.1").contains(" 200 "))
+        assertTrue(rawStatusLine("/", host = "[::1]:$port").contains(" 200 "))
+    }
+
     private fun open(path: String): HttpURLConnection =
         URL("http://${ShowcaseServer.HOST}:$port$path").openConnection() as HttpURLConnection
 
     private fun get(path: String): HttpURLConnection =
         open(path)
 
-    private fun rawStatusLine(path: String): String =
+    private fun rawStatusLine(path: String, host: String = "localhost"): String =
         Socket(ShowcaseServer.HOST, port).use { socket ->
-            socket.getOutputStream().write("GET $path HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n".toByteArray())
+            socket.getOutputStream().write("GET $path HTTP/1.1\r\nHost: $host\r\nConnection: close\r\n\r\n".toByteArray())
             socket.getInputStream().bufferedReader().readLine()
         }
 }

@@ -3,7 +3,10 @@ package com.infinum.arkive.plugin.services
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import java.io.File
+import java.io.IOException
+import java.net.BindException
 import java.net.InetSocketAddress
+import java.net.Socket
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -23,6 +26,9 @@ internal class ShowcaseServer(
 
     /** Starts serving and returns the bound port (an ephemeral one when [port] is 0). */
     fun start(): Int {
+        if (port != 0 && listenerExists(port)) {
+            throw BindException("Port $port is already in use")
+        }
         val httpServer = HttpServer.create(InetSocketAddress(HOST, port), 0)
         val pool = Executors.newFixedThreadPool(THREADS) { runnable ->
             Thread(runnable, "arkive-showcase-server").apply { isDaemon = true }
@@ -47,6 +53,8 @@ internal class ShowcaseServer(
         val method = exchange.requestMethod
         val file = resolve(exchange.requestURI.path.orEmpty())
         when {
+            !isLoopbackHost(exchange.requestHeaders.getFirst("Host")) ->
+                exchange.sendResponseHeaders(STATUS_FORBIDDEN, NO_BODY)
             method != "GET" && method != "HEAD" ->
                 exchange.sendResponseHeaders(STATUS_METHOD_NOT_ALLOWED, NO_BODY)
             file == null ->
@@ -74,6 +82,16 @@ internal class ShowcaseServer(
         return file.takeIf { inside && it.isFile }
     }
 
+    /**
+     * DNS-rebinding guard: a hostile page whose name was re-pointed at 127.0.0.1 still sends
+     * its own Host header. A missing header (HTTP/1.0) is allowed — browsers always send one.
+     */
+    private fun isLoopbackHost(header: String?): Boolean {
+        val host = header?.trim()?.lowercase() ?: return true
+        val name = if (host.startsWith("[")) host.substringBefore("]") + "]" else host.substringBefore(':')
+        return name in LOOPBACK_NAMES
+    }
+
     private fun contentType(name: String): String =
         when (name.substringAfterLast('.', "").lowercase()) {
             "html" -> "text/html; charset=utf-8"
@@ -87,10 +105,29 @@ internal class ShowcaseServer(
 
     companion object {
         const val HOST = "127.0.0.1"
+
+        private val LOOPBACK_NAMES = setOf("localhost", "127.0.0.1", "[::1]")
+        private const val PROBE_TIMEOUT_MILLIS = 200
         private const val THREADS = 4
         private const val NO_BODY = -1L
         private const val STATUS_OK = 200
+        private const val STATUS_FORBIDDEN = 403
         private const val STATUS_NOT_FOUND = 404
         private const val STATUS_METHOD_NOT_ALLOWED = 405
+
+        /**
+         * macOS and Windows let our 127.0.0.1 bind coexist with another app's wildcard or
+         * ::1 listener on the same port, and `localhost` would then reach that app. A
+         * connect probe catches it (and, unlike a wildcard bind, ignores TIME_WAIT sockets).
+         */
+        private fun listenerExists(port: Int): Boolean =
+            listOf(HOST, "::1").any { address ->
+                try {
+                    Socket().use { it.connect(InetSocketAddress(address, port), PROBE_TIMEOUT_MILLIS) }
+                    true
+                } catch (_: IOException) {
+                    false
+                }
+            }
     }
 }
