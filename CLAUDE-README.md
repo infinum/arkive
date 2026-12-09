@@ -492,8 +492,8 @@ into the output dir. Vanilla JS, no framework; each page `fetch('arkive-showcase
   sorted `ldpi→xxxhdpi`; font numerically; others alphabetically.
 - **`styles.css`** — brand red `#D8252B` accent; responsive CSS grid.
 
-To view: serve the output dir over HTTP (the pages use `fetch`, so `file://` may be blocked by CORS) —
-e.g. `python3 -m http.server` from `build/generated/arkive/showcase/`.
+To view: `./gradlew serveWebShowcase` serves the output dir on `http://localhost:8090/` until
+Ctrl+C (the pages use `fetch`, so `file://` is blocked).
 
 ---
 
