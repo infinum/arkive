@@ -9,6 +9,7 @@ import com.infinum.arkive.plugin.extensions.ArkiveExtension.Companion.ENABLE_VAR
 import com.infinum.arkive.plugin.extensions.SnapshotRetention
 import com.infinum.arkive.plugin.tasks.GenerateShowcaseTask
 import com.infinum.arkive.plugin.tasks.GenerateWebShowcaseTask
+import com.infinum.arkive.plugin.tasks.ServeWebShowcaseTask
 import com.infinum.arkive.plugin.uitree.UiTreeWiring
 import com.infinum.arkive.plugin.utils.RetentionArgumentProvider
 import com.infinum.arkive.plugin.utils.capFirst
@@ -45,6 +46,7 @@ public class ArkivePlugin : Plugin<Project> {
                 task.setSource(moduleShowcaseOutputDirs(project))
                 task.dependsOn(project.provider { moduleShowcaseTaskPaths(project) })
             }
+            registerServeTask(project)
             return
         }
 
@@ -334,7 +336,23 @@ public class ArkivePlugin : Plugin<Project> {
                     task.dependsOn(moduleShowcaseTaskPaths(rootProject))
                     task.setSource(moduleShowcaseOutputDirs(rootProject))
                 }
+                registerServeTask(rootProject)
             }
+        }
+    }
+
+    // Serves what generateWebShowcase last built; mustRunAfter (never dependsOn) so
+    // `generateWebShowcase serveWebShowcase` regenerates first without forcing it.
+    private fun registerServeTask(rootProject: Project) {
+        rootProject.tasks.register(
+            ServeWebShowcaseTask.NAME,
+            ServeWebShowcaseTask::class.java,
+        ) { task ->
+            task.group = GenerateWebShowcaseTask.GROUP
+            task.description = ServeWebShowcaseTask.DESCRIPTION
+            task.showcaseDirectory.set(rootProject.layout.buildDirectory.dir(GenerateWebShowcaseTask.FD_GENERATED))
+            task.port.convention(ServeWebShowcaseTask.DEFAULT_PORT)
+            task.mustRunAfter(GenerateWebShowcaseTask.NAME)
         }
     }
 
