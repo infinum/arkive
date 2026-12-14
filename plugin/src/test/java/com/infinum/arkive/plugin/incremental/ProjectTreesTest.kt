@@ -72,6 +72,38 @@ class ProjectTreesTest {
         assertEquals(setOf(":core", ":lib"), ProjectTrees.projectPaths(graph))
     }
 
+    @Test
+    fun declaredProjectPathsCoverEveryConfiguration() {
+        val root = ProjectBuilder.builder().withProjectDir(temp.newFolder("root")).build()
+        val app = child(root, "app")
+        app.dependencies.add("implementation", child(root, "core"))
+        app.dependencies.add("compileOnly", child(root, "api"))
+        app.dependencies.add("annotationProcessor", child(root, "proc"))
+        app.dependencies.add("implementation", "com.example:external:1.0")
+
+        assertEquals(setOf(":api", ":core", ":proc"), ProjectTrees.declaredProjectPaths(app))
+    }
+
+    @Test
+    fun trackedPathsAddDeclaredDependenciesOffTheClasspathAndWhatTheyDeclare() {
+        val declared = mapOf(
+            ":app" to listOf(":core", ":api", ":proc"),
+            ":proc" to listOf(":proc-core"),
+            ":proc-core" to listOf(":proc", ":app"),
+            ":core" to listOf(":test-utils"),
+        )
+
+        assertEquals(
+            setOf(":api", ":core", ":proc", ":proc-core"),
+            ProjectTrees.trackedPaths(":app", runtime = setOf(":core"), declared = declared),
+        )
+    }
+
+    @Test
+    fun trackedPathsOfAModuleWithoutDeclaredDependenciesAreItsClasspathProjects() {
+        assertEquals(setOf(":core"), ProjectTrees.trackedPaths(":app", setOf(":core"), emptyMap()))
+    }
+
     private fun child(root: org.gradle.api.Project, name: String) =
         ProjectBuilder.builder().withName(name).withParent(root).withProjectDir(File(root.projectDir, name)).build().also {
             it.pluginManager.apply("java-library")

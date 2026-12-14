@@ -51,6 +51,9 @@ internal abstract class FingerprintSourcesTask : DefaultTask() {
     @get:Internal
     abstract val dependencyGraph: Property<ResolvedComponentResult>
 
+    @get:Internal
+    abstract val declaredDependencies: MapProperty<String, List<String>>
+
     @get:OutputFile
     abstract val sourcesFile: RegularFileProperty
 
@@ -88,8 +91,11 @@ internal abstract class FingerprintSourcesTask : DefaultTask() {
 
     private fun dependencies(): List<ProjectTree> {
         val projects = projectDirs.get()
-        val paths = dependencyGraph.orNull?.let(ProjectTrees::projectPaths) ?: projects.keys
-        return ProjectTrees.dependencies(paths, projectPath.get(), projects, buildDirs.files)
+        val self = projectPath.get()
+        val paths = dependencyGraph.orNull
+            ?.let { graph -> ProjectTrees.trackedPaths(self, ProjectTrees.projectPaths(graph), declaredDependencies.get()) }
+            ?: projects.keys
+        return ProjectTrees.dependencies(paths, self, projects, buildDirs.files)
     }
 
     private fun failed(error: Exception): Map<String, String>? {

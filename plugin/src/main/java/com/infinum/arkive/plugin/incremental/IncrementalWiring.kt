@@ -138,6 +138,7 @@ internal object IncrementalWiring {
         task.excludedDirs.from(ProjectTrees.nestedProjectDirs(project.projectDir, projects.map { it.projectDir }))
         task.projectDirs.set(projects.associate { it.path to it.projectDir })
         task.buildDirs.from(projects.map { it.layout.buildDirectory.get().asFile })
+        task.declaredDependencies.set(projects.associate { it.path to ProjectTrees.declaredProjectPaths(it).toList() })
         task.includedBuildDirs.from(project.gradle.includedBuilds.map { it.projectDir })
         project.configurations.findByName(adapter.testRuntimeClasspathName(variant))?.let { configuration ->
             task.dependencyGraph.set(configuration.incoming.resolutionResult.rootComponent)

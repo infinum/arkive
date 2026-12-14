@@ -2,6 +2,8 @@ package com.infinum.arkive.plugin.incremental
 
 import com.infinum.arkive.plugin.consumers.ConsumerAdapter
 import java.io.File
+import org.gradle.api.Project
+import org.gradle.api.artifacts.ProjectDependency
 import org.gradle.api.artifacts.component.ComponentIdentifier
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier
 import org.gradle.api.artifacts.result.ResolvedComponentResult
@@ -35,6 +37,23 @@ internal object ProjectTrees {
                 ProjectTree(path, dir, buildDirs.toList() + goldenDirs + nestedProjectDirs(dir, projectDirs.values))
             }
         }
+
+    fun declaredProjectPaths(project: Project): Set<String> =
+        project.configurations.flatMapTo(sortedSetOf()) { configuration ->
+            configuration.dependencies.withType(ProjectDependency::class.java).map { it.path }
+        }
+
+    fun trackedPaths(self: String, runtime: Set<String>, declared: Map<String, Collection<String>>): Set<String> {
+        val tracked = runtime.toSortedSet()
+        val pending = ArrayDeque(declared[self].orEmpty().filter { it !in runtime })
+        while (pending.isNotEmpty()) {
+            val path = pending.removeFirst()
+            if (tracked.add(path)) {
+                pending.addAll(declared[path].orEmpty())
+            }
+        }
+        return tracked - self
+    }
 
     fun projectPaths(root: ResolvedComponentResult): Set<String> {
         val buildPath = (root.id as? ProjectComponentIdentifier)?.build?.buildPath
