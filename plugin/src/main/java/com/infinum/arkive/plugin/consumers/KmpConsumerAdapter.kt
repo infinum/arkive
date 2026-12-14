@@ -74,7 +74,7 @@ internal class KmpConsumerAdapter(
             "${File.separator}$ANDROID_VARIANT${File.separator}resources"
 
     override fun snapshotsPath(): String =
-        "src${File.separator}androidHostTest${File.separator}snapshots"
+        ConsumerAdapter.KMP_SNAPSHOTS_PATH
 
     override fun unitTestTaskName(variant: String): String = "testAndroidHostTest"
 

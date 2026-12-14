@@ -3,6 +3,7 @@ package com.infinum.arkive.plugin.incremental
 import java.io.File
 import org.gradle.testfixtures.ProjectBuilder
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -35,9 +36,24 @@ class ProjectTreesTest {
 
         val trees = ProjectTrees.dependencies(listOf(":lib", ":app", ":unknown", ":lib"), ":app", projects, buildDirs)
 
+        assertEquals(listOf(":lib"), trees.map { it.path })
+        assertEquals(File("/r/lib"), trees.single().dir)
+        assertTrue(trees.single().excludedDirs.containsAll(buildDirs + File("/r/lib/inner")))
+    }
+
+    @Test
+    fun dependenciesExcludeTheirArkiveGoldenDirs() {
+        val projects = mapOf(":app" to File("/r/app"), ":lib" to File("/r/lib"))
+
+        val tree = ProjectTrees.dependencies(listOf(":lib"), ":app", projects, emptyList()).single()
+
         assertEquals(
-            listOf(ProjectTree(":lib", File("/r/lib"), buildDirs + File("/r/lib/inner"))),
-            trees,
+            setOf(
+                File("/r/lib/src/test/snapshots"),
+                File("/r/lib/src/androidHostTest/snapshots"),
+                File("/r/lib/src/androidUnitTest/snapshots"),
+            ),
+            tree.excludedDirs.toSet(),
         )
     }
 

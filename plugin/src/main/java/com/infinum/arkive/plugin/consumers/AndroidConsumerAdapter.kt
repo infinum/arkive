@@ -57,7 +57,7 @@ internal class AndroidConsumerAdapter(
     }
 
     override fun snapshotsPath(): String =
-        "src${File.separator}test${File.separator}snapshots"
+        ConsumerAdapter.ANDROID_SNAPSHOTS_PATH
 
     override fun unitTestTaskName(variant: String): String =
         if (variant.isEmpty()) "test" else "test${variant.capFirst}UnitTest"

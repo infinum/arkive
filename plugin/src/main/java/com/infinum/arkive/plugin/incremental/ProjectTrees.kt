@@ -1,5 +1,6 @@
 package com.infinum.arkive.plugin.incremental
 
+import com.infinum.arkive.plugin.consumers.ConsumerAdapter
 import java.io.File
 import org.gradle.api.artifacts.component.ComponentIdentifier
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier
@@ -30,7 +31,8 @@ internal object ProjectTrees {
     ): List<ProjectTree> =
         paths.filter { it != self }.distinct().sorted().mapNotNull { path ->
             projectDirs[path]?.let { dir ->
-                ProjectTree(path, dir, buildDirs.toList() + nestedProjectDirs(dir, projectDirs.values))
+                val goldenDirs = ConsumerAdapter.SNAPSHOTS_PATHS.map(dir::resolve)
+                ProjectTree(path, dir, buildDirs.toList() + goldenDirs + nestedProjectDirs(dir, projectDirs.values))
             }
         }
 

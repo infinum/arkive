@@ -86,7 +86,7 @@ internal class LegacyKmpConsumerAdapter(
             "${File.separator}android${variant.capFirst}${File.separator}resources"
 
     override fun snapshotsPath(): String =
-        "src${File.separator}androidUnitTest${File.separator}snapshots"
+        ConsumerAdapter.LEGACY_KMP_SNAPSHOTS_PATH
 
     override fun unitTestTaskName(variant: String): String =
         if (variant.isEmpty()) "test" else "test${variant.capFirst}UnitTest"

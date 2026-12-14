@@ -2,6 +2,7 @@ package com.infinum.arkive.plugin.consumers
 
 import com.android.build.api.variant.AndroidComponentsExtension
 import com.infinum.arkive.plugin.utils.capFirst
+import java.io.File
 import org.gradle.api.Project
 
 /**
@@ -51,6 +52,14 @@ internal interface ConsumerAdapter {
         private const val ANDROID_LIBRARY_PLUGIN_ID = "com.android.library"
         private const val ANDROID_KMP_LIBRARY_PLUGIN_ID = "com.android.kotlin.multiplatform.library"
         private const val KOTLIN_MULTIPLATFORM_PLUGIN_ID = "org.jetbrains.kotlin.multiplatform"
+
+        val ANDROID_SNAPSHOTS_PATH: String = snapshotsPath("test")
+        val KMP_SNAPSHOTS_PATH: String = snapshotsPath("androidHostTest")
+        val LEGACY_KMP_SNAPSHOTS_PATH: String = snapshotsPath("androidUnitTest")
+        val SNAPSHOTS_PATHS: List<String> = listOf(ANDROID_SNAPSHOTS_PATH, KMP_SNAPSHOTS_PATH, LEGACY_KMP_SNAPSHOTS_PATH)
+
+        private fun snapshotsPath(sourceSet: String): String =
+            "src${File.separator}$sourceSet${File.separator}snapshots"
 
         /**
          * Picks the adapter matching the consumer's plugin combination, deferring until
