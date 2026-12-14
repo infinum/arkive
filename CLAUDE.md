@@ -60,7 +60,8 @@ theirs to move independently.
   `SourceFileClassifierTest`), testprocessor (`ViewHostTest`), metadata
   (`ShowcaseJsonCompatibilityTest`, `IncrementalJsonTest`), plugin
   (`ShowcaseGeneratorImplTest`, `UiTreeGrabberTest`, `InputFingerprintTest`,
-  `ShotSelectorTest`, `ShotSelectionTest`, `ShowcaseMergerTest`, `ClearDirectoryActionTest`)
+  `ShotSelectorTest`, `ShotSelectionTest`, `ShowcaseMergerTest`, `ProjectTreesTest`,
+  `IncrementalWiringTest`, `ClearDirectoryActionTest`)
 - Full sample pipeline (records every preview — hundreds of snapshots with variants on —
   and builds the site):
   `cd samples && ./gradlew generateWebShowcase` → output at
@@ -504,10 +505,20 @@ Design decisions (the why):
   project dirs (module-relative keys); the build logic (`BuildLogic`: every `*.gradle`,
   `*.gradle.kts`, `*.toml`, `*.properties` in the root dir, all of `gradle/` minus the
   wrapper jar, `buildSrc`, `build-logic` and every `gradle.includedBuilds` dir, minus
-  build/hidden dirs) as `extra:<root-relative path>`; every project dependency
-  (`ProjectTrees`: transitive `ProjectComponentIdentifier`s of the variant's test runtime
-  classpath resolution result, same build; every other project when the configuration is
-  missing) minus its build, hidden and nested project dirs as `project:<path>/<file>`.
+  build/hidden dirs) as `extra:<root-relative path>` (`gradle.includedBuilds` also lists
+  `pluginManagement { includeBuild(…) }` builds — verified on Gradle 9.6.1); every
+  project dependency (`ProjectTrees.trackedPaths`: transitive
+  `ProjectComponentIdentifier`s of the variant's test runtime classpath resolution result,
+  same build, plus every project the module DECLARES in any configuration that is not
+  among them — `ksp(project(…))`, `compileOnly`, compiler plugins, annotation processors —
+  and, transitively, whatever those declare in any of their configurations; every other
+  project when the configuration is missing) minus its build, hidden and nested project
+  dirs and its three possible Arkive golden dirs (`ConsumerAdapter.SNAPSHOTS_PATHS`: they
+  change mid-run when several modules record) as `project:<path>/<file>`. Declared deps
+  matter because their effect (generated code, compiler-plugin output) lands in the
+  module's own build dir, which the classpath key skips; a dependency's own codegen lands
+  in ITS build dir, which the classpath key covers. Over-tracking (a declared
+  `lintChecks` or `androidTestImplementation` project) only costs full recordings.
   `selectShots` adds the test classpath outside the module's build dir as ONE
   `classpath:content` key hashing the sorted entry content hashes (absolute
   transform-cache paths move, e.g. on `--build-cache`, and used to force `All`). A
@@ -527,9 +538,11 @@ Design decisions (the why):
   version), or any changed or removed path is not attributable. Otherwise `Skip` = every
   component in the state whose file set doesn't contain a changed base name. Under
   `BASE`/`ALL` retention, `ShotSelection.keepRecordedGoldens` then drops every id with no
-  base golden on disk (an `com.infinum.arkive_`-prefixed file ending `_<id>.png`, any
-  case — Paparazzi lowercases), so switching from `NONE` or deleting goldens can't leave
-  `verifyShowcase` without them.
+  base golden on disk, matched by the EXACT name, any case (Paparazzi lowercases):
+  `com.infinum.arkive_arkivesnapshottestgenerator_<id>.png` (Roborazzi) or
+  `…_testallcomposablefunctions_<id>.png` (Paparazzi's base method). A suffix match let
+  `com.lib_com.app-card`'s golden stand in for `com.app-card`. So switching from `NONE` or
+  deleting goldens can't leave `verifyShowcase` without them.
 - **Skip list, not shoot list.** Ids not on it (new previews, components without trees,
   `@ArkiveView`s) are always shot. Skip ids, state keys and showcase `component.id` are
   the same string (`ComposeHolder.functionId`).
@@ -568,17 +581,28 @@ Details the design relies on:
   `./gradlew :<module>:test<Variant>UnitTest --rerun :<module>:generateShowcase<Variant>`
   (`testAndroidHostTest` on KMP modules).
 - `fingerprintSources<Variant>` (`FingerprintSourcesTask`, never up-to-date, no task
-  dependencies) writes `sources.json`. With the flag on, every other task of the module
-  `mustRunAfter` every fingerprint task of the module
-  (`IncrementalWiring.orderAfterFingerprints`: a `tasks.configureEach` whose `Callable` is
-  empty with the flag off, so off adds no ordering). `Delete` tasks are exempt and the fingerprint
-  `shouldRunAfter` them, so `clean generateShowcase…` can't delete `sources.json` after
-  it was written (and a cycle drops the soft order instead of failing). So an edit saved
-  mid-build is hashed no later than compilation read it: the next run sees it changed.
-  `--dry-run` on `:sample` lists `fingerprintSourcesUatDebug` as the module's first task.
-  Project dirs, build dirs, included builds and the resolution result are set in
-  `applyToGraph` (all projects are configured by then), so only runs that record touch
-  them. A hashing `IOException` logs a warning and leaves no `sources.json`.
+  dependencies) writes `sources.json`. With the flag on, every task of EVERY project of
+  the build `mustRunAfter` every fingerprint task of the module
+  (`IncrementalWiring.orderAfterFingerprints`: `rootProject.allprojects { tasks.configureEach }`
+  whose `Callable` is empty with the flag off, so off adds no ordering). All projects, not
+  only the tracked ones: ordering must be fixed before the graph is ready, i.e. before
+  resolution; the cost is waiting at most one fingerprint. Other fingerprint tasks are
+  exempt (two modules' fingerprints would form a cycle), and so are `Delete` tasks; the
+  fingerprint `shouldRunAfter` its own module's `Delete` tasks, so
+  `clean generateShowcase…` can't delete `sources.json` after it was written (and a cycle
+  drops the soft order instead of failing). So an edit saved mid-build — in the module or
+  a dependency project — is hashed no later than any task read it: the next run sees it
+  changed. On `:sample`, `:sampleLib:packageDebugResources` really `mustRunAfter` the
+  `:sample:fingerprintSources*` tasks (read from the task graph). Project dirs, declared
+  project dependencies (`ProjectTrees.declaredProjectPaths`, model only), build dirs,
+  included builds and the resolution result are set in `applyToGraph` (all projects are
+  configured by then), so only runs that record touch them. A hashing `IOException` logs
+  a warning and leaves no `sources.json`.
+- Deliberate limits (README says the same): `buildSrc`/`build-logic`/included builds are
+  separate builds whose tasks can't be ordered after the fingerprint (plugin builds even
+  run before any task), so an edit saved there mid-build can count as recorded; and
+  project dependencies a plugin adds lazily (`withDependencies`) or via substitution,
+  when they are not on the test runtime classpath, aren't seen by the declared walk.
 - `selectShots<Variant>` (`SelectShotsTask`, never up-to-date) depends on the fingerprint
   task, reads `sources.json` (missing or unreadable → `IOException` → deletes state and
   pending, selects `All`), adds the classpath key, decides (`ShotSelection.decide`),
@@ -627,5 +651,12 @@ cache stored) → `31 kept` again (cache reused) → an `Avatar` border edit, ca
 reused → `25 component(s) kept`, 98 shots: the 6 components listing `Avatars.kt` plus the
 2 views; Paparazzi (`-Parkive.engine=paparazzi`) → `re-recording everything (configuration
 changed)`, then `31 component(s) kept`, 33 items, every referenced file present.
-Project-dependency tracking is unit-tested only (`ProjectTreesTest` resolves real project
-dependencies with `ProjectBuilder`); the samples have no project dependencies.
+Project-dependency tracking end to end: `:sample` depends on `:sampleLib` (a resources-only
+android library without Arkive, kept for this), whose `trail_blaze` color the
+`Trail Blaze Badge` preview uses. On uatDebug (Roborazzi): a full
+run (519 shots) → `32 component(s) kept` (34 items; the 2 views are re-shot) → changing
+only `trail_blaze`'s value → `re-recording everything
+(project::sampleLib/src/main/res/values/colors.xml changed)`, the badge rendered in the new
+color → no change → `32 kept` → reverting the value → `re-recording everything (…colors.xml
+changed)`, the badge back in the old color → `32 kept`. `generateWebShowcase` +
+`check_uitree.py`: 606/606 trees.

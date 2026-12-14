@@ -440,12 +440,14 @@ It needs `uiTree` (on by default): each UI tree lists the module's source files 
 component rendered, both the files of the composables it ran and the files they were
 called from.
 
-Before any other task of the module runs, Arkive hashes:
+Before any other task of the build runs, Arkive hashes:
 
 - every file in the module dir, except its build dir, its golden dir, hidden dirs and the
   dirs of other projects inside it;
-- every file of each project the module's unit tests depend on, directly or not, except
-  their build dirs, hidden dirs and the projects inside them;
+- every file of each project the module's unit tests depend on, directly or not, and of
+  each project the module declares in any other configuration (`ksp(project(…))`,
+  `compileOnly(project(…))`, compiler plugins), with the projects those declare, except
+  their build dirs, Arkive golden dirs, hidden dirs and the projects inside them;
 - the build logic: every `*.gradle`, `*.gradle.kts`, `*.toml` and `*.properties` file in
   the root dir, everything under `gradle/` except the wrapper jar, and `buildSrc`,
   `build-logic` and every included build, except their build and hidden dirs.
@@ -488,6 +490,17 @@ rm -rf <module>/build/arkive/incremental
 Deleting the directory alone only makes the next recording that actually runs a full one.
 If nothing changed since the last run, Gradle skips the test task and keeps the current
 showcase, which is already up to date.
+
+Because every task of every project waits for that hashing step, an edit saved during the
+build is either hashed and rendered, or seen as changed next time.
+Two cases stay outside that guarantee; after an edit to one of them during a build, delete
+`build/arkive/incremental/` and record again:
+
+- `buildSrc`, `build-logic` and included builds: they are separate builds whose tasks
+  Arkive can't order (plugin builds even run before any task), so an edit saved there
+  during the build can count as recorded;
+- project dependencies a plugin adds lazily (`withDependencies`) or through dependency
+  substitution, when they are not on the unit tests' classpath: they are not tracked.
 
 ## Snapshot testing
 
