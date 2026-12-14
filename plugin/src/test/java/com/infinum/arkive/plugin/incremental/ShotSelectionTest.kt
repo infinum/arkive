@@ -128,6 +128,25 @@ class ShotSelectionTest {
     }
 
     @Test
+    fun anIdEndingInAnotherIdDoesNotLendItsGolden() {
+        val skip = Selection.Skip(setOf("com.app-card", "com.lib_com.app-card"))
+        val goldens = Goldens("BASE", listOf("com.infinum.arkive_ArkiveSnapshotTestGenerator_com.lib_com.app-card.png"))
+
+        assertEquals(Selection.Skip(setOf("com.lib_com.app-card")), ShotSelection.keepRecordedGoldens(skip, goldens))
+    }
+
+    @Test
+    fun aPaparazziGoldenOfAnIdEndingInAnotherIdDoesNotLendItsGolden() {
+        val skip = Selection.Skip(setOf("com.app-card"))
+        val goldens = Goldens(
+            "BASE",
+            listOf("com.infinum.arkive_arkivesnapshottestgenerator_testallcomposablefunctions_com.lib_com.app-card.png"),
+        )
+
+        assertEquals(Selection.Skip(emptySet()), ShotSelection.keepRecordedGoldens(skip, goldens))
+    }
+
+    @Test
     fun recordingEverythingIgnoresGoldens() {
         val all = Selection.All("no previous state")
         assertEquals(all, ShotSelection.keepRecordedGoldens(all, Goldens("BASE", emptyList())))

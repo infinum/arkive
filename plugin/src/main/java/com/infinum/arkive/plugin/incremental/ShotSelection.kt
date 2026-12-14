@@ -52,7 +52,9 @@ internal object ShotSelection {
     const val NO_RETENTION = "NONE"
     private const val STATE_UNREADABLE = "state unreadable"
     private const val PREFIX = "Arkive: incremental recording —"
-    private const val ARKIVE_SNAPSHOT_PREFIX = "com.infinum.arkive_"
+    private const val SNAPSHOT_FILE_PREFIX = "com.infinum.arkive_arkivesnapshottestgenerator_"
+    private const val PAPARAZZI_BASE_METHOD = "testallcomposablefunctions_"
+    private val BASE_GOLDEN_PREFIXES = listOf(SNAPSHOT_FILE_PREFIX, SNAPSHOT_FILE_PREFIX + PAPARAZZI_BASE_METHOD)
     private const val PNG_EXTENSION = ".png"
 
     fun fullRunReason(uiTree: Boolean, fullRunTaskInGraph: Boolean, showcaseVariants: Int): String? =
@@ -89,11 +91,10 @@ internal object ShotSelection {
         if (selection !is Selection.Skip || goldens.retention == NO_RETENTION) {
             return selection
         }
-        val baseGoldens = goldens.fileNames.map { it.lowercase() }.filter { it.startsWith(ARKIVE_SNAPSHOT_PREFIX) }
+        val fileNames = goldens.fileNames.mapTo(HashSet()) { it.lowercase() }
         return Selection.Skip(
             selection.ids.filterTo(sortedSetOf()) { id ->
-                val suffix = "_${id.lowercase()}$PNG_EXTENSION"
-                baseGoldens.any { it.endsWith(suffix) }
+                BASE_GOLDEN_PREFIXES.any { prefix -> "$prefix${id.lowercase()}$PNG_EXTENSION" in fileNames }
             },
         )
     }
