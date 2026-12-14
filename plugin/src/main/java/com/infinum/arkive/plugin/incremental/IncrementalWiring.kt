@@ -41,11 +41,12 @@ internal object IncrementalWiring {
         }
         val fingerprints = whenEnabled { project.tasks.withType(FingerprintSourcesTask::class.java).toList() }
         val deletes = whenEnabled { project.tasks.withType(Delete::class.java).toList() }
-        project.tasks.configureEach { task ->
-            when (task) {
-                is FingerprintSourcesTask -> task.shouldRunAfter(deletes)
-                is Delete -> Unit
-                else -> task.mustRunAfter(fingerprints)
+        project.tasks.withType(FingerprintSourcesTask::class.java).configureEach { it.shouldRunAfter(deletes) }
+        project.rootProject.allprojects { other ->
+            other.tasks.configureEach { task ->
+                if (task !is FingerprintSourcesTask && task !is Delete) {
+                    task.mustRunAfter(fingerprints)
+                }
             }
         }
     }
@@ -137,8 +138,8 @@ internal object IncrementalWiring {
         val projects = project.rootProject.allprojects
         task.excludedDirs.from(ProjectTrees.nestedProjectDirs(project.projectDir, projects.map { it.projectDir }))
         task.projectDirs.set(projects.associate { it.path to it.projectDir })
-        task.buildDirs.from(projects.map { it.layout.buildDirectory.get().asFile })
         task.declaredDependencies.set(projects.associate { it.path to ProjectTrees.declaredProjectPaths(it).toList() })
+        task.buildDirs.from(projects.map { it.layout.buildDirectory.get().asFile })
         task.includedBuildDirs.from(project.gradle.includedBuilds.map { it.projectDir })
         project.configurations.findByName(adapter.testRuntimeClasspathName(variant))?.let { configuration ->
             task.dependencyGraph.set(configuration.incoming.resolutionResult.rootComponent)
