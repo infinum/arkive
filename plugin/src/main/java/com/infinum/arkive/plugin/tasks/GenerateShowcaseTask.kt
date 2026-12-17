@@ -13,6 +13,7 @@ import com.infinum.arkive.plugin.incremental.componentFiles
 import com.infinum.arkive.plugin.incremental.treeFiles
 import com.infinum.arkive.plugin.services.GrabbedSnapshot
 import com.infinum.arkive.plugin.services.KSPMetaDataLoader
+import com.infinum.arkive.plugin.services.SnapshotsGrabber
 import com.infinum.arkive.plugin.services.SnapshotsGrabberImpl
 import com.infinum.arkive.plugin.services.UiTreeGrabber
 import com.infinum.arkive.plugin.utils.ArkiveVersion
@@ -126,9 +127,7 @@ internal abstract class GenerateShowcaseTask : SourceTask() {
         val metadataLoader = KSPMetaDataLoader(buildDir.get().asFile, kspResourcesPath)
         val writer = ShowcaseWriterImpl()
 
-        val grabbed = snapshotsGrabber.grabSnapshots(
-            outputDir = outputDirectory.get().dir(IMAGES_OUTPUT_PATH).asFile,
-        )
+        val grabbed = grabInvalidatingState(snapshotsGrabber)
 
         logger.warn("Loading metadata for variant: $variant")
         val metadata = metadataLoader.loadMetaData()
@@ -146,6 +145,7 @@ internal abstract class GenerateShowcaseTask : SourceTask() {
             )
             return
         }
+        invalidateState()
 
         val uiTreeGrabber = UiTreeGrabber(buildDir.get().asFile.resolve(uiTreePath))
         val uiTrees = if (uiTreeEnabled) uiTreeGrabber.available() else emptyMap()
@@ -166,7 +166,6 @@ internal abstract class GenerateShowcaseTask : SourceTask() {
         // broke wholesale (theme, engine/AGP mismatch, OOM in the test JVM) and an empty
         // showcase would sail through CI and deploy. Fail loudly instead.
         if (metadata.components.isNotEmpty() && merged.items.isEmpty()) {
-            stateFile.orNull?.asFile?.delete()
             throw GradleException(
                 "Arkive: recording produced no usable snapshot for any of the " +
                     "${metadata.components.size} collected component(s) — the showcase " +
@@ -233,6 +232,17 @@ internal abstract class GenerateShowcaseTask : SourceTask() {
         if (merged.missingSkipped.isNotEmpty()) {
             logger.warn("Arkive: showcase incomplete — next run re-records everything")
         }
+    }
+
+    private fun grabInvalidatingState(grabber: SnapshotsGrabber): List<GrabbedSnapshot> {
+        if (grabber.hasSnapshots()) {
+            invalidateState()
+        }
+        return grabber.grabSnapshots(outputDir = outputDirectory.get().dir(IMAGES_OUTPUT_PATH).asFile)
+    }
+
+    private fun invalidateState() {
+        stateFile.orNull?.asFile?.delete()
     }
 
     private fun readState(file: File?): IncrementalState? =

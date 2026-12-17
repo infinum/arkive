@@ -12,6 +12,8 @@ internal data class GrabbedSnapshot(
 )
 
 internal interface SnapshotsGrabber {
+    fun hasSnapshots(): Boolean
+
     fun grabSnapshots(outputDir: File): List<GrabbedSnapshot>
 }
 
@@ -29,15 +31,10 @@ internal class SnapshotsGrabberImpl(
     private val logger: Logger,
 ) : SnapshotsGrabber {
 
+    override fun hasSnapshots(): Boolean = arkiveSnapshots().any()
+
     override fun grabSnapshots(outputDir: File): List<GrabbedSnapshot> {
-        val originalSnapshots = snapshotsDir
-            .walkTopDown()
-            .filter {
-                it.isFile &&
-                    it.extension.equals("png", ignoreCase = true) &&
-                    it.name.startsWith(ARKIVE_SNAPSHOT_PREFIX)
-            }
-            .toList()
+        val originalSnapshots = arkiveSnapshots().toList()
 
         outputDir.mkdirs()
 
@@ -62,4 +59,13 @@ internal class SnapshotsGrabberImpl(
             )
         }
     }
+
+    private fun arkiveSnapshots(): Sequence<File> =
+        snapshotsDir
+            .walkTopDown()
+            .filter {
+                it.isFile &&
+                    it.extension.equals("png", ignoreCase = true) &&
+                    it.name.startsWith(ARKIVE_SNAPSHOT_PREFIX)
+            }
 }
