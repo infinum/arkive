@@ -88,7 +88,9 @@ theirs to move independently.
   There is no more `deployAll` and no OSSRH staging API dance.
 
 CI (`.github/workflows/quality_checks.yml`) runs the same bootstrap-then-build flow
-(detekt, the module builds, the samples' `generateWebShowcase`); a separate workflow,
+(detekt, the module builds, the samples' `generateWebShowcase`, then
+`.github/scripts/check_incremental.py`, which re-records `:sample` after targeted edits —
+see "Incremental recording"); a separate workflow,
 `deploy_showcase.yml`, publishes the sample showcase to GitHub Pages on pushes to `main`.
 
 ## Version bumping
@@ -675,3 +677,7 @@ only `trail_blaze`'s value → `re-recording everything
 color → no change → `32 kept` → reverting the value → `re-recording everything (…colors.xml
 changed)`, the badge back in the old color → `32 kept`. `generateWebShowcase` +
 `check_uitree.py`: 606/606 trees.
+CI repeats this on every PR (`check_incremental.py`, after `generateWebShowcase`): an
+unchanged run must keep components with byte-identical images, an `Avatars.kt` edit must
+keep components and match a full recording byte for byte, and a `:sampleLib` color change
+must record everything, naming `colors.xml`. It reverts its edits at the end.

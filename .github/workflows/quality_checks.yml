@@ -95,3 +95,9 @@ jobs:
       # carry the content the web inspector and the agent skills rely on.
       - name: Check every snapshot has a UI tree
         run: python3 .github/scripts/check_uitree.py samples/build/generated/arkive/showcase
+
+      # Re-records :sample after targeted edits: unchanged run keeps everything, a composable
+      # edit re-records only its users and matches a full recording, a :sampleLib resource
+      # change records everything.
+      - name: Check incremental recording
+        run: python3 .github/scripts/check_incremental.py samples
