@@ -299,4 +299,14 @@ class ShowcaseMergerTest {
 
         assertEquals(listOf(a), ShowcaseMerger.intactItems(showcase, listOf(a, b)))
     }
+
+    @Test
+    fun referencedPathsAreEveryImageAndTreeOfTheItems() {
+        val items = listOf(item("a", listOf(variant("a", "ldpi", tree = "uitree/a_density_ldpi.json")), tree = "uitree/a.json"), item("b"))
+
+        assertEquals(
+            setOf("images/a.png", "uitree/a.json", "images/a_density_ldpi.png", "uitree/a_density_ldpi.json", "images/b.png"),
+            ShowcaseMerger.referencedPaths(items),
+        )
+    }
 }

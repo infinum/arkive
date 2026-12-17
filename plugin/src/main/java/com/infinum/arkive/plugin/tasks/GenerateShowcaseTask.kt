@@ -13,12 +13,13 @@ import com.infinum.arkive.plugin.incremental.componentFiles
 import com.infinum.arkive.plugin.incremental.treeFiles
 import com.infinum.arkive.plugin.services.GrabbedSnapshot
 import com.infinum.arkive.plugin.services.KSPMetaDataLoader
-import com.infinum.arkive.plugin.services.SnapshotsGrabber
 import com.infinum.arkive.plugin.services.SnapshotsGrabberImpl
 import com.infinum.arkive.plugin.services.UiTreeGrabber
 import com.infinum.arkive.plugin.utils.ArkiveVersion
 import com.infinum.arkive.plugin.writers.ShowcaseWriterImpl
 import java.io.File
+import java.io.IOException
+import java.nio.file.Files
 import org.gradle.api.GradleException
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.FileTree
@@ -127,7 +128,8 @@ internal abstract class GenerateShowcaseTask : SourceTask() {
         val metadataLoader = KSPMetaDataLoader(buildDir.get().asFile, kspResourcesPath)
         val writer = ShowcaseWriterImpl()
 
-        val grabbed = grabInvalidatingState(snapshotsGrabber)
+        val imagesDir = outputDirectory.get().dir(IMAGES_OUTPUT_PATH).asFile
+        val grabbed = snapshotsGrabber.findSnapshots(imagesDir)
 
         logger.warn("Loading metadata for variant: $variant")
         val metadata = metadataLoader.loadMetaData()
@@ -176,6 +178,8 @@ internal abstract class GenerateShowcaseTask : SourceTask() {
 
         val keptIds = ShowcaseMerger.keptIds(merged, skipped)
         val reshotItems = merged.items.filter { it.component.id !in keptIds }
+        val reshotPaths = ShowcaseMerger.referencedPaths(reshotItems)
+        snapshotsGrabber.copySnapshots(grabbed.filter { it.relativePath in reshotPaths }, imagesDir)
         val pairedTrees = uiTreeGrabber.copyReferenced(reshotItems, uiTrees, outputDir)
         logger.info("Arkive: paired $pairedTrees ui tree(s) with the showcase")
         applyRetention(grabbed, merged.items)
@@ -234,15 +238,13 @@ internal abstract class GenerateShowcaseTask : SourceTask() {
         }
     }
 
-    private fun grabInvalidatingState(grabber: SnapshotsGrabber): List<GrabbedSnapshot> {
-        if (grabber.hasSnapshots()) {
-            invalidateState()
-        }
-        return grabber.grabSnapshots(outputDir = outputDirectory.get().dir(IMAGES_OUTPUT_PATH).asFile)
-    }
-
     private fun invalidateState() {
-        stateFile.orNull?.asFile?.delete()
+        val state = stateFile.orNull?.asFile ?: return
+        try {
+            Files.deleteIfExists(state.toPath())
+        } catch (e: IOException) {
+            throw GradleException("Arkive: could not delete ${state.absolutePath} before changing the showcase", e)
+        }
     }
 
     private fun readState(file: File?): IncrementalState? =

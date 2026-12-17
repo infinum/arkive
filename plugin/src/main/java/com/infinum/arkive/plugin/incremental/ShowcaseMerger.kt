@@ -66,6 +66,8 @@ internal object ShowcaseMerger {
     fun intactItems(showcaseDir: File, items: List<ShowcaseItem>): List<ShowcaseItem> =
         items.filter { item -> outputPaths(item).all { showcaseDir.resolve(it).isFile } }
 
+    fun referencedPaths(items: List<ShowcaseItem>): Set<String> = items.flatMap(::outputPaths).toSet()
+
     fun pruneUnreferenced(showcaseDir: File, items: List<ShowcaseItem>) {
         val referenced = items.flatMap(::outputPaths).map { File(it).name }.toSet()
         OUTPUT_DIRS.forEach { dir ->
