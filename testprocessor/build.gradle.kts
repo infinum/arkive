@@ -16,6 +16,7 @@ java {
 }
 
 dependencies {
+    implementation(project(":metadata"))
     implementation(libs.ksp.api)
     implementation(libs.kotlinpoet.ksp)
     testImplementation(libs.junit)

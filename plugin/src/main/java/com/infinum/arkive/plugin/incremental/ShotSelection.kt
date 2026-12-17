@@ -1,5 +1,6 @@
 package com.infinum.arkive.plugin.incremental
 
+import com.infinum.arkive.metadata.SnapshotNames
 import com.infinum.arkive.metadata.fromJson
 import com.infinum.arkive.metadata.model.IncrementalState
 import com.infinum.arkive.metadata.model.SourceFiles
@@ -52,9 +53,10 @@ internal object ShotSelection {
     const val NO_RETENTION = "NONE"
     private const val STATE_UNREADABLE = "state unreadable"
     private const val PREFIX = "Arkive: incremental recording —"
-    private const val SNAPSHOT_FILE_PREFIX = "com.infinum.arkive_arkivesnapshottestgenerator_"
-    private const val PAPARAZZI_BASE_METHOD = "testallcomposablefunctions_"
-    private val BASE_GOLDEN_PREFIXES = listOf(SNAPSHOT_FILE_PREFIX, SNAPSHOT_FILE_PREFIX + PAPARAZZI_BASE_METHOD)
+    private val BASE_GOLDEN_PREFIXES = listOf(
+        SnapshotNames.FILE_PREFIX,
+        "${SnapshotNames.FILE_PREFIX}${SnapshotNames.PAPARAZZI_BASE_METHOD}_",
+    ).map { it.lowercase() }
     private const val PNG_EXTENSION = ".png"
 
     fun fullRunReason(uiTree: Boolean, fullRunTaskInGraph: Boolean, showcaseVariants: Int): String? =

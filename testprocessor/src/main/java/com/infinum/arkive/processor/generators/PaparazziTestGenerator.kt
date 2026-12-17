@@ -1,5 +1,6 @@
 package com.infinum.arkive.processor.generators
 
+import com.infinum.arkive.metadata.SnapshotNames
 import com.infinum.arkive.processor.generators.EngineTestGenerator.Companion.JUNIT_PACKAGE
 import com.infinum.arkive.processor.generators.EngineTestGenerator.Companion.RETENTION_SYSTEM_PROPERTY
 import com.infinum.arkive.processor.generators.EngineTestGenerator.Companion.TEST_CLASS_NAME
@@ -29,7 +30,7 @@ internal class PaparazziTestGenerator : EngineTestGenerator {
             .addProperty(ruleChainProperty())
             .addFunction(
                 composableTestFunction(
-                    "testAllComposableFunctions",
+                    SnapshotNames.PAPARAZZI_BASE_METHOD,
                     "runComposableTests",
                     // Base goldens exist under BASE and ALL retention.
                     verifySkipCondition = "$RETENTION_PROPERTY == \"NONE\"",

@@ -115,7 +115,9 @@ The intended surface is small — keep everything else `internal`:
   `RoborazziEngineOptions`, `SnapshotRetention`). Task types and KSP-arg constants are internal.
 - processor/testprocessor: only the `SymbolProcessorProvider`s (ServiceLoader needs them public).
 - metadata: all models + `toJson`/`fromJson` (processor and plugin use them across
-  artifacts); the backing `json` is `@PublishedApi internal`.
+  artifacts), and `SnapshotNames` (the generated test's package, class and Paparazzi base
+  method, which the testprocessor emits and the plugin's golden check matches); the
+  backing `json` is `@PublishedApi internal`.
 - composeUtils: the `*Variant` wrappers, the UI-tree entry points (`ArkiveUiTreeCapture`,
   `ArkiveUiTreeViews.host`) and `ArkiveShotSelection` (the shooter's skip check) that
   generated code calls; its `@Preview`s are private.
@@ -327,7 +329,8 @@ Modules and how they compose at a consumer's build time:
   absorbs Paparazzi's teardown re-throws). It cannot see the annotations (SOURCE
   retention, different compilation) — hence the shooter indirection.
 - **metadata** — kotlinx-serialization models shared by processor and plugin
-  (`ArkiveShowcase` → modules → items → component + variants).
+  (`ArkiveShowcase` → modules → items → component + variants), plus `SnapshotNames`,
+  shared by testprocessor and plugin.
 - **composeUtils** — runtime wrappers the generated variant code composes previews in
   (`FontVariant`, `DensityVariant`, `LayoutDirectionVariant`), plus UI-tree capture
   (`uitree/`): `ArkiveUiTreeCapture` wraps every shot in a pass-through `Layout` whose
@@ -549,7 +552,8 @@ Design decisions (the why):
   version), or any changed or removed path is not attributable. Otherwise `Skip` = every
   component in the state whose file set doesn't contain a changed base name. Under
   `BASE`/`ALL` retention, `ShotSelection.keepRecordedGoldens` then drops every id with no
-  base golden on disk, matched by the EXACT name, any case (Paparazzi lowercases):
+  base golden on disk, matched by the EXACT name (built from `SnapshotNames`), any case
+  (Paparazzi lowercases):
   `com.infinum.arkive_arkivesnapshottestgenerator_<id>.png` (Roborazzi) or
   `…_testallcomposablefunctions_<id>.png` (Paparazzi's base method). A suffix match let
   `com.lib_com.app-card`'s golden stand in for `com.app-card`. So switching from `NONE` or

@@ -3,6 +3,14 @@ public final class com/infinum/arkive/metadata/JsonUtilsKt {
 	public static final fun uiTreeFiles (Ljava/lang/String;)Ljava/util/List;
 }
 
+public final class com/infinum/arkive/metadata/SnapshotNames {
+	public static final field FILE_PREFIX Ljava/lang/String;
+	public static final field INSTANCE Lcom/infinum/arkive/metadata/SnapshotNames;
+	public static final field PACKAGE_NAME Ljava/lang/String;
+	public static final field PAPARAZZI_BASE_METHOD Ljava/lang/String;
+	public static final field TEST_CLASS_NAME Ljava/lang/String;
+}
+
 public final class com/infinum/arkive/metadata/model/ArkiveModule {
 	public static final field Companion Lcom/infinum/arkive/metadata/model/ArkiveModule$Companion;
 	public fun <init> (Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/util/List;)V
