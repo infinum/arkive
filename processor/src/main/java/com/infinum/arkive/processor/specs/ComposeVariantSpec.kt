@@ -5,6 +5,7 @@ import com.google.devtools.ksp.symbol.KSAnnotation
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSType
 import com.infinum.arkive.processor.models.ComposeHolder
+import com.infinum.arkive.processor.models.PreviewTheme
 import com.infinum.arkive.processor.shared.Constants
 import com.squareup.kotlinpoet.AnnotationSpec
 import com.squareup.kotlinpoet.ClassName
@@ -22,30 +23,37 @@ internal class ComposeVariantSpec(
     private val holders: Set<ComposeHolder>,
     private val enablePreviewParameters: Boolean,
     private val enableVariants: Boolean,
-) : KotlinSpec {
+    // Skin order: the first is the default every snapshot renders in; empty without a theme.
+    private val previewThemes: List<PreviewTheme>,
+) : Spec {
 
+    // Chunked into several files: the Compose compiler hoists every capture-free composable
+    // lambda of a file into that file's ComposableSingletons, whose static initializer hits
+    // the JVM's 64KB method limit on large modules (MethodTooLargeException). Sorted so the
+    // chunking is stable across builds.
     override fun write() {
-        fileSpec().writeTo(
-            codeGenerator = codeGenerator,
-            aggregating = true,
-            originatingKSFiles = holders.mapNotNull { it.function.containingFile }.distinct(),
-        )
+        chunks().forEachIndexed { index, chunk ->
+            fileSpec(index, chunk).writeTo(
+                codeGenerator = codeGenerator,
+                aggregating = true,
+                originatingKSFiles = chunk.mapNotNull { it.function.containingFile }.distinct(),
+            )
+        }
     }
 
-    internal fun fileSpec(): FileSpec {
-        val fileSpec = getFileSpec()
-        holders.forEach { holder ->
+    // Every file write() emits, in order.
+    internal fun fileSpecs(): List<FileSpec> = chunks().mapIndexed { index, chunk -> fileSpec(index, chunk) }
+
+    private fun chunks(): List<List<ComposeHolder>> =
+        holders.sortedBy { it.functionId }.chunked(COMPONENTS_PER_FILE)
+
+    private fun fileSpec(index: Int, chunk: List<ComposeHolder>): FileSpec {
+        val fileSpec = FileSpec.builder(Constants.PACKAGE_NAME, "$SIMPLE_NAME$index")
+        chunk.forEach { holder ->
             fileSpec.addFunction(generatePreviewFunction(holder))
             fileSpec.addFunction(generatePreviewVariantsFunction(holder))
         }
         return fileSpec.build()
-    }
-
-    override fun getFileSpec(): FileSpec.Builder {
-        return FileSpec.builder(
-            Constants.PACKAGE_NAME,
-            SIMPLE_NAME,
-        )
     }
 
     // Wrappers are named by the unique component id, not the bare function name — previews
@@ -85,6 +93,10 @@ internal class ComposeVariantSpec(
             generateLayoutDirectionVariants(id, functionComponent, holder).forEach {
                 builder.addCode(it)
             }
+
+            generateUiModeVariants(id, functionComponent, holder).forEach {
+                builder.addCode(it)
+            }
         }
 
         return builder.build()
@@ -97,58 +109,67 @@ internal class ComposeVariantSpec(
         )
     }
 
-    // The component call every shot renders: a preview with a @PreviewParameter gets its
-    // provider's first value.
-    private fun componentCall(holder: ComposeHolder, componentMember: MemberName): CodeBlock {
-        val providerInfo: Pair<String, String>? = extractPreviewParameterClass(holder)
-        return if (providerInfo != null) {
-            val (packageName, simpleName) = providerInfo
-            val providerFunctionMember = MemberName(
-                packageName = packageName,
-                simpleName = simpleName,
-            )
-            CodeBlock.of("%M(%M().values.first())", componentMember, providerFunctionMember)
-        } else {
-            CodeBlock.of("%M()", componentMember)
-        }
-    }
-
     private fun generateBaseVariant(id: String, componentMember: MemberName, holder: ComposeHolder): CodeBlock {
         return CodeBlock.builder()
-            .addStatement("runner(%S, %T.Default) { %L }", id, SHOT_CONFIG, componentCall(holder, componentMember))
+            .addStatement("runner(%S, %T.Default) { %L }", id, SHOT_CONFIG, componentContent(holder, componentMember))
             .build()
     }
 
     private fun generatePreviewVariants(holder: ComposeHolder, id: String, componentMember: MemberName): CodeBlock? {
-        val providerInfo: Pair<String, String>? = extractPreviewParameterClass(holder)
+        val providerMember = extractPreviewParameterClass(holder)?.toMemberName() ?: return null
 
-        if (providerInfo != null) {
-            val (packageName, simpleName) = providerInfo
-            val providerFunctionMember = MemberName(
-                packageName = packageName,
-                simpleName = simpleName,
+        // The parameter name becomes the variant category. Prefixed with "param-" so a
+        // parameter named `font`/`density`/`layoutDirection` can't collide with the
+        // built-in categories, and '_' is sanitized to '-' so the category never
+        // introduces extra '_' separators into the snapshot filename.
+        val parameterName = holder.parameters.firstOrNull()?.name?.asString().orEmpty()
+        val parameterCategory = "param-${parameterName.replace('_', '-')}"
+        return CodeBlock.builder()
+            .addStatement(
+                "%M().values.forEachIndexed { index, it -> runner(%L, %T.Default) { %L } }",
+                providerMember,
+                "\"${id}_${parameterCategory}_\${index}\"",
+                SHOT_CONFIG,
+                componentContent(holder, componentMember, argument = CodeBlock.of("it")),
             )
-            // The parameter name becomes the variant category. Prefixed with "param-" so a
-            // parameter named `font`/`density`/`layoutDirection` can't collide with the
-            // built-in categories, and '_' is sanitized to '-' so the category never
-            // introduces extra '_' separators into the snapshot filename.
-            val parameterName = holder.parameters.firstOrNull()?.name?.asString().orEmpty()
-            val parameterCategory = "param-${parameterName.replace('_', '-')}"
-            val provider = CodeBlock.builder().apply {
-                addStatement(
-                    "%M().values.forEachIndexed { index, it -> runner(%L, %T.Default) { %M(it) } }",
-                    providerFunctionMember,
-                    "\"${id}_${parameterCategory}_\${index}\"",
-                    SHOT_CONFIG,
-                    componentMember,
-                )
-            }.build()
-
-            return provider
-        } else {
-            return null
-        }
+            .build()
     }
+
+    // The preview call every snapshot renders: the component (fed its first preview-parameter
+    // value, if any) inside [theme] — the default skin unless a skin variant picks another.
+    // [darkTheme] is passed to a theme that declares a dark-mode parameter; null leaves the
+    // theme's default.
+    private fun componentContent(
+        holder: ComposeHolder,
+        componentMember: MemberName,
+        argument: CodeBlock? = firstPreviewParameterValue(holder),
+        darkTheme: Boolean? = null,
+        theme: PreviewTheme? = previewThemes.firstOrNull(),
+    ): CodeBlock {
+        val call = if (argument == null) {
+            CodeBlock.of("%M()", componentMember)
+        } else {
+            CodeBlock.of("%M(%L)", componentMember, argument)
+        }
+        if (theme == null) {
+            return call
+        }
+        val darkThemeValue = darkTheme ?: false.takeIf { theme.darkThemeRequired }
+        val darkThemeArgument = theme.darkThemeParameter
+            ?.let { parameter -> darkThemeValue?.let { "$parameter = $it" } }
+        val arguments = theme.arguments + listOfNotNull(darkThemeArgument)
+        val argumentList = if (arguments.isEmpty()) "" else arguments.joinToString(prefix = "(", postfix = ")")
+
+        return CodeBlock.of("%M%L { %L }", theme.member, argumentList, call)
+    }
+
+    private fun firstPreviewParameterValue(holder: ComposeHolder): CodeBlock? {
+        val providerMember = extractPreviewParameterClass(holder)?.toMemberName() ?: return null
+        return CodeBlock.of("%M().values.first()", providerMember)
+    }
+
+    private fun Pair<String, String>.toMemberName(): MemberName =
+        MemberName(packageName = first, simpleName = second)
 
     private fun extractPreviewParameterClass(holder: ComposeHolder): Pair<String, String>? {
         for (parameter in holder.parameters) {
@@ -190,10 +211,10 @@ internal class ComposeVariantSpec(
 
     private fun generateFontVariants(id: String, componentMember: MemberName, holder: ComposeHolder): List<CodeBlock> {
         val fontScales = listOf(FONT_SCALE_NORMAL, FONT_SCALE_LARGE, FONT_SCALE_LARGEST)
-        val call = componentCall(holder, componentMember)
+        val content = componentContent(holder, componentMember)
         return fontScales.map { scale ->
             CodeBlock.builder()
-                .addStatement("runner(%S, %T(fontScale = %Lf)) { %L }", "${id}_font_$scale", SHOT_CONFIG, scale, call)
+                .addStatement("runner(%S, %T(fontScale = %Lf)) { %L }", "${id}_font_$scale", SHOT_CONFIG, scale, content)
                 .build()
         }
     }
@@ -207,10 +228,10 @@ internal class ComposeVariantSpec(
             "xxhdpi" to DENSITY_XXHDPI,
             "xxxhdpi" to DENSITY_XXXHDPI,
         )
-        val call = componentCall(holder, componentMember)
+        val content = componentContent(holder, componentMember)
         return densities.map { (density, value) ->
             CodeBlock.builder()
-                .addStatement("runner(%S, %T(density = %Lf)) { %L }", "${id}_density_$density", SHOT_CONFIG, value, call)
+                .addStatement("runner(%S, %T(density = %Lf)) { %L }", "${id}_density_$density", SHOT_CONFIG, value, content)
                 .build()
         }
     }
@@ -225,7 +246,7 @@ internal class ComposeVariantSpec(
             packageName = COMPOSE_UTILS_PACKAGE,
             simpleName = "LayoutDirectionVariant",
         )
-        val call = componentCall(holder, componentMember)
+        val content = componentContent(holder, componentMember)
         return layoutDirections.map { (directionName, isLtr) ->
             CodeBlock.builder()
                 .addStatement(
@@ -234,14 +255,48 @@ internal class ComposeVariantSpec(
                     SHOT_CONFIG,
                     layoutDirectionMember,
                     isLtr,
-                    call,
+                    content,
                 )
                 .build()
         }
     }
 
+    // Light and dark for every skin: uiMode_<mode> for a module with at most one theme,
+    // skin_<name>-<mode> for every skin (the default included) once there are several, so
+    // all colorways sit in one category. UiModeVariant outermost, so a theme defaulting to
+    // isSystemInDarkTheme() — including one a preview applies itself — already sees the
+    // flipped configuration. Like layout direction, a Compose override on the default device.
+    private fun generateUiModeVariants(id: String, componentMember: MemberName, holder: ComposeHolder): List<CodeBlock> {
+        val uiModes = mapOf(UI_MODE_LIGHT to false, UI_MODE_DARK to true)
+        val uiModeVariantMember = MemberName(
+            packageName = COMPOSE_UTILS_PACKAGE,
+            simpleName = "UiModeVariant",
+        )
+        val shots = if (previewThemes.size <= 1) {
+            listOf(previewThemes.firstOrNull() to "${id}_uiMode_")
+        } else {
+            previewThemes.map { it to "${id}_skin_${it.name}-" }
+        }
+
+        return shots.flatMap { (theme, prefix) ->
+            uiModes.map { (uiModeName, isDark) ->
+                CodeBlock.builder()
+                    .addStatement(
+                        "runner(%S, %T.Default) { %M(isDark = %L) { %L } }",
+                        prefix + uiModeName,
+                        SHOT_CONFIG,
+                        uiModeVariantMember,
+                        isDark,
+                        componentContent(holder, componentMember, darkTheme = isDark, theme = theme),
+                    )
+                    .build()
+            }
+        }
+    }
+
     companion object {
         private const val SIMPLE_NAME = "ComposeVariants"
+        private const val COMPONENTS_PER_FILE = 10
         const val VARIANTS_SUFFIX = "_variants"
         private const val RUNNER_FUNCTION = "runner"
         private const val ANNOTATION_COMPOSABLE = "androidx.compose.runtime.Composable"
@@ -266,6 +321,9 @@ internal class ComposeVariantSpec(
         private const val DENSITY_XHDPI = 2.0f
         private const val DENSITY_XXHDPI = 3.0f
         private const val DENSITY_XXXHDPI = 4.0f
+
+        private const val UI_MODE_LIGHT = "light"
+        private const val UI_MODE_DARK = "dark"
 
         /**
          * The shot callback every generated wrapper and the shooter take:

@@ -9,7 +9,7 @@ class ShotConfigTest {
     // Whitespace-normalized: KotlinPoet wraps long lines at spaces.
     private fun String.normalized() = replace(Regex("\\s+"), " ")
 
-    private val roborazzi = RoborazziTestGenerator(deviceQualifiers = "").generate().toString().normalized()
+    private val roborazzi = RoborazziTestGenerator(deviceQualifiers = "", testApplication = "").generate().toString().normalized()
 
     @Test
     fun roborazziAppliesTheShotConfigBeforeTheActivityLaunches() {

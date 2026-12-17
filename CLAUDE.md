@@ -114,10 +114,10 @@ The intended surface is small — keep everything else `internal`:
 - processor/testprocessor: only the `SymbolProcessorProvider`s (ServiceLoader needs them public).
 - metadata: all models + `toJson`/`fromJson` (processor and plugin use them across
   artifacts); the backing `json` is `@PublishedApi internal`.
-- composeUtils: `ArkiveShotConfig`, `LayoutDirectionVariant` and the UI-tree entry points
-  (`ArkiveUiTreeCapture`, `ArkiveUiTreeViews.host`) generated code calls; its `@Preview`s
-  are private. (The old `DensityVariant`/`FontVariant` wrappers were removed with #2260 —
-  see "Density and font-scale variants".)
+- composeUtils: `ArkiveShotConfig`, `LayoutDirectionVariant`, `UiModeVariant` and the UI-tree
+  entry points (`ArkiveUiTreeCapture`, `ArkiveUiTreeViews.host`) generated code calls; its
+  `@Preview`s are private. (The old `DensityVariant`/`FontVariant` wrappers were removed with
+  #2260 — see "Density and font-scale variants".)
 - annotations: both annotations.
 
 ABI dumps come from **KGP's built-in ABI validation** (`abiValidation { enabled }`, opt-in
@@ -253,7 +253,9 @@ Selection, by priority:
   the device into `@Config(qualifiers = …)`: Pixel-6-class (`w411dp-h914dp-420dpi`) by
   default (Robolectric's own 320x470dp default clips real screens), overridable per
   module via `arkive { engine(Roborazzi) { device.set(…) } }` → `arkive.device` KSP arg
-  (device change ⇒ codegen change ⇒ re-record, intended). Engine-only options always
+  (device change ⇒ codegen change ⇒ re-record, intended). `engine(Roborazzi) { testApplication.set(…) }`
+  → `arkive.testApplication` KSP arg → `@Config(application = …)`, for app modules whose
+  real Application can't start under Robolectric (mHPB `:app`: Dagger → Firebase). Engine-only options always
   live inside the engine(...) call, never as flat top-level extension properties (user
   requirement — no options that silently apply to only one engine). Captures shrink to
   content but can never exceed the window (verified: capture clamps at window bounds —
@@ -317,8 +319,8 @@ Selection, by priority:
     Font variants changed only for View text (`LegacyBadge`'s `TextView`); Compose text is
     byte-identical. On Paparazzi, every image above 1000 px also changed
     (`useDeviceResolution`).
-  - Layout-direction and preview-parameter variants stay Compose overrides
-    (`LayoutDirectionVariant`) with `ArkiveShotConfig.Default`.
+  - Layout-direction, uiMode/skin and preview-parameter variants stay Compose overrides
+    (`LayoutDirectionVariant`, `UiModeVariant`) with `ArkiveShotConfig.Default`.
   - Still different between engines: the base device (Roborazzi Pixel-6-class 411x914 dp,
     Paparazzi Nexus 5 360x640 dp, not configurable), so base shots differ in dp size.
 - The compose capture is clock-controlled (`createAndroidComposeRule(RoborazziActivity)`,
@@ -348,11 +350,13 @@ Modules and how they compose at a consumer's build time:
   problems — private/protected function, private provider — are errors on
   `@ArkiveComposable` and silent skips on plain `@Preview`; invalid parameters and every
   `@ArkiveView` problem drop silently) → specs generate into
-  `com.infinum.arkive`: `ComposeVariants.kt` (two wrappers per component — base `<id>` and
+  `com.infinum.arkive`: `ComposeVariants<N>.kt` (two wrappers per component — base `<id>` and
   `<id>_variants` — **named by the
   unique component id** `<pkg>-<function>` dash-joined and lowercased — bare names collide
   across packages, and `_`-joined ids collided too since `_` is legal in identifiers; each
-  shot is one `runner(<shotId>, ArkiveShotConfig) { … }` call),
+  shot is one `runner(<shotId>, ArkiveShotConfig) { … }` call; chunked 10 components per
+  file — one file overflowed the JVM 64KB method limit in the Compose compiler's
+  ComposableSingletons `<clinit>` on mHPB `:app`),
   `ArkiveComposeShoot` (calls every base/`_variants` wrapper under per-component
   try/catch), `ArkiveViewShoot` (calls each `@ArkiveView` function directly, NO try/catch —
   under Paparazzi one crashing view ends the views test), and `components_meta_data.json`
@@ -371,8 +375,8 @@ Modules and how they compose at a consumer's build time:
 - **metadata** — kotlinx-serialization models shared by processor and plugin
   (`ArkiveShowcase` → modules → items → component + variants).
 - **composeUtils** — what the generated variant code needs at runtime: `ArkiveShotConfig`
-  (the per-shot device settings each engine applies) and `LayoutDirectionVariant` (still a
-  Compose override), plus UI-tree capture
+  (the per-shot device settings each engine applies), `LayoutDirectionVariant` and
+  `UiModeVariant` (still Compose overrides), plus UI-tree capture
   (`uitree/`): `ArkiveUiTreeCapture` wraps every shot in a pass-through `Layout` whose
   `drawWithContent` hook walks layout nodes + unmerged semantics + recorded slot tables
   on the drawn frame (the capture IS a draw, so no engine is involved), and
@@ -505,7 +509,18 @@ resolves images as `<module>/images/<basename(snapshotPath)>`. No build step, no
 bundled fonts (system stack; the Infinum brand fonts are licensed and must not be added).
 The detail view's Inspect toggle (`I`) lazily fetches
 `<module>/uitree/<basename(uiTreePath)>` and overlays node boxes inside the transformed
-stage.
+stage. Zoom/pan/Fit share one state across the canvas's three modes (single shot, device
+frame, Compare); each shown content has a fit key (`setFit`), so a re-render of the same
+content keeps zoom and pan, and switching mode, state or frame refits — a missing refit
+once carried Compare's invisible zoom into the single view. Compare puts one category's
+row on the stage too, but zooms by resizing the images (captions and gaps keep their CSS
+size, so `compareFit` bisects). It waits for every image and UI tree first: when the
+variants' px-per-dp differ (the density category), it sizes each image by its dp
+(`naturalWidth / tree.size[0]`, which also absorbs engine downscaling; the bucket name
+when trees are missing) with a dp/px toggle in the size badge (dp: 100% = 1 dp per CSS
+px; px: true pixels); otherwise it shows true pixels. Each caption carries its image's
+pixel size. Panning uses pointer events (`.canvas` is `touch-action: none`), so touch
+pans too.
 
 ## Golden verification (verifyShowcase)
 

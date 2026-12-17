@@ -31,6 +31,8 @@ import com.squareup.kotlinpoet.TypeSpec
  */
 internal class RoborazziTestGenerator(
     deviceQualifiers: String,
+    // The Application Robolectric starts instead of the manifest's; blank keeps the default.
+    private val testApplication: String,
 ) : EngineTestGenerator {
 
     // The device everything renders on. Robolectric's own default (a 320x470dp
@@ -52,13 +54,7 @@ internal class RoborazziTestGenerator(
                     .addMember("%T.Mode.NATIVE", graphicsMode)
                     .build(),
             )
-            .addAnnotation(
-                // SDK 35, not 36: Robolectric's android-all jars for 36 are Java 21
-                // bytecode, and staying at 35 keeps the whole stack runnable on JDK 17.
-                AnnotationSpec.builder(ClassName(ROBOLECTRIC_ANNOTATION_PACKAGE, "Config"))
-                    .addMember("sdk = [35], qualifiers = %S", device)
-                    .build(),
-            )
+            .addAnnotation(configAnnotation())
             .primaryConstructor(
                 FunSpec.constructorBuilder()
                     .addParameter(SHOT_NAME, STRING)
@@ -97,6 +93,19 @@ internal class RoborazziTestGenerator(
             .addFunction(setUpFunction())
             .addFunction(snapshotTestFunction())
             .addType(parametersCompanion())
+            .build()
+    }
+
+    // SDK 35, not 36: Robolectric's android-all jars for 36 are Java 21
+    // bytecode, and staying at 35 keeps the whole stack runnable on JDK 17.
+    private fun configAnnotation(): AnnotationSpec {
+        return AnnotationSpec.builder(ClassName(ROBOLECTRIC_ANNOTATION_PACKAGE, "Config"))
+            .addMember("sdk = [35], qualifiers = %S", device)
+            .apply {
+                if (testApplication.isNotBlank()) {
+                    addMember("application = %T::class", ClassName.bestGuess(testApplication))
+                }
+            }
             .build()
     }
 
