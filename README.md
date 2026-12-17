@@ -449,8 +449,9 @@ Before any other task of the build runs, Arkive hashes:
   `compileOnly(project(…))`, compiler plugins), with the projects those declare, except
   their build dirs, Arkive golden dirs, hidden dirs and the projects inside them;
 - the build logic: every `*.gradle`, `*.gradle.kts`, `*.toml` and `*.properties` file in
-  the root dir, everything under `gradle/` except the wrapper jar, and `buildSrc`,
-  `build-logic` and every included build, except their build and hidden dirs.
+  the root dir and in every parent project's dir, everything under `gradle/` except the
+  wrapper jar, and `buildSrc`, `build-logic` and every included build, except their build
+  and hidden dirs.
 
 After compilation it also hashes the content of the unit tests' classpath (libraries and
 other projects' outputs).
@@ -458,13 +459,17 @@ other projects' outputs).
 When the only changed files are the module's own `.kt` files whose non-private top-level
 declarations are all plain `@Composable` functions (outside the root package), it
 re-records the components whose trees list those files, and keeps the rest. New previews,
-`@ArkiveView`s and components without a tree are always recorded.
+`@ArkiveView`s and components without a tree are always recorded. One edit it can miss:
+adding a composable overload that a component in another file then calls instead (a
+more specific `Label(Int)` beside `Label(Number)`). Force a full recording (below) after
+such an edit.
 
 It records everything when:
 
 - there is no previous state (the first run, or after `clean`);
 - the configuration changed: variant, engine, device, test application, themes,
   `enableVariants`, `enablePreviewParameters`, `snapshotRetention` or the Arkive version;
+- a tracked file was added;
 - any other tracked file changed or was removed, such as a theme file with
   `val Primary = Color(…)`, a resource, a build script, a file in another project or a
   library;

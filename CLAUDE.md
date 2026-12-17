@@ -421,8 +421,9 @@ Never register Gradle listeners from a task's `init` block (see the note in
 `projectsEvaluated` callback realizes tasks in a guarded context where that's illegal.
 
 Showcase pipeline: the selected engine's record task (a dependency of
-`GenerateShowcaseTask`) records into the adapter's snapshot dir → `SnapshotsGrabber` copies out **only files prefixed
-`com.infinum.arkive_`** (a consumer's own goldens are never touched) → the generator builds
+`GenerateShowcaseTask`) records into the adapter's snapshot dir → `SnapshotsGrabber` lists **only files prefixed
+`com.infinum.arkive_`** (a consumer's own goldens are never touched) and copies out the ones
+the re-shot items reference, after the merge → the generator builds
 the JSON, dropping components with no recorded snapshot (a failed preview logs and skips;
 it must not abort the run — but if NOT ONE collected component recorded, the task fails
 loudly, since that is a wholesale recording failure) → `snapshotRetention` (NONE default/BASE/ALL) decides what
@@ -561,7 +562,9 @@ Design decisions (the why):
   previous fingerprint had, in the previous state too (`attributableFileNames`, written
   from `source_files.json` at selection): a file that just became attributable, e.g. by
   dropping `@ReadOnlyComposable` or `inline`, left no trace in the old trees. A new file
-  only needs to be attributable now. Otherwise `Skip` = every
+  always records everything: it can capture calls through overload resolution (a
+  same-package `Label(Int)` beside `Label(Number)` takes over `Label(1)`) without the
+  caller's file changing. Otherwise `Skip` = every
   component in the state whose file set doesn't contain a changed base name. Under
   `BASE`/`ALL` retention, `ShotSelection.keepRecordedGoldens` then drops every id with no
   base golden on disk, matched by the EXACT name (built from `SnapshotNames`), any case
@@ -590,14 +593,16 @@ Design decisions (the why):
   same run`: they share one showcase output and one state; `ShotSelection.fullRunReason`).
   The shooter ignores the list in verify mode, so verification always runs everything.
 - **Merge** (`ShowcaseMerger`): a skipped id keeps its previous item (images and trees)
-  with the component from the current KSP metadata, even when a stale golden was
-  grabbed; any other id uses only the fresh item; ids no longer in the KSP metadata are
-  dropped.
+  with the component from the current KSP metadata; any other id uses only the fresh
+  item; ids no longer in the KSP metadata are dropped. A kept id's goldens are never
+  copied into the output: under `BASE`/`ALL` a standalone record task can leave a newer
+  golden on disk, which would replace the kept image under the kept tree and state.
 - **State is written last**, only after the showcase. A crashed recording can't mark files
-  as recorded. `GenerateShowcaseTask` also deletes `state.json` before it changes the
-  output (before grabbing, when there is anything to grab, and past the keep-previous
-  early return, never on it): a crash mid-generation would otherwise leave the old state
-  beside new images, and reverting the edit would then keep them. A skipped id with no intact previous item deletes the state and warns
+  as recorded. `GenerateShowcaseTask` also deletes `state.json` right past the
+  keep-previous early return (never on it), before anything in the output changes —
+  grabbing only lists the goldens; copying waits for the merge. A failed delete fails
+  the task. A crash mid-generation would otherwise leave the old state beside new
+  images, and reverting the edit would then keep them. A skipped id with no intact previous item deletes the state and warns
   "showcase incomplete", so the next run records everything.
 - **One state per module** (the showcase output dir is shared by all variants); the
   variant is in the config key, so switching variants forces `All`.
@@ -635,6 +640,9 @@ Details the design relies on:
   run before any task), so an edit saved there mid-build can count as recorded; and
   project dependencies a plugin adds lazily (`withDependencies`) or via substitution,
   when they are not on the test runtime classpath, aren't seen by the declared walk.
+  Known gap, not by design: an edit to an existing attributable file that adds an
+  overload a component in another file then resolves to (the `Label(Int)` case) keeps
+  that component, since its old tree doesn't list the edited file.
 - `selectShots<Variant>` (`SelectShotsTask`, never up-to-date) depends on the fingerprint
   task, reads `sources.json` (missing or unreadable → `IOException` → deletes state and
   pending, selects `All`), adds the classpath key, decides (`ShotSelection.decide`),
@@ -655,8 +663,9 @@ Details the design relies on:
   exists: a FROM-CACHE result would skip state promotion. The early return that keeps
   the previous showcase on an empty grab applies only when not every current id is skipped
   (`shouldKeepPreviousOutput`); when all are skipped it merges, so removed ids still drop.
-  Kept items' images and trees live only in the showcase output: `copyReferenced` copies
-  only re-shot items' trees, `pruneUnreferenced` deletes files no item references.
+  Kept items' images and trees live only in the showcase output: the grabber copies only
+  re-shot items' images (`ShowcaseMerger.referencedPaths`), `copyReferenced` only their
+  trees, `pruneUnreferenced` deletes files no item references.
   Promotion takes `componentFiles` from the re-shot items' trees (an item with a missing
   tree or no app files is left out, so it is always shot) and from `pending.json` for kept
   items. It never re-reads `state.json`, which another variant may have rewritten.
