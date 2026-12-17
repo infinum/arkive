@@ -34,7 +34,7 @@ internal object InputFingerprint {
 
     fun classpath(entries: List<File>): Map<String, String> {
         val digest = MessageDigest.getInstance(ALGORITHM)
-        entries.filter { it.exists() }.map(::hashEntry).sorted().forEach { hash ->
+        entries.filter { it.exists() }.map(::hashEntry).forEach { hash ->
             digest.update(hash.toByteArray())
             digest.update(0)
         }
@@ -49,7 +49,7 @@ internal object InputFingerprint {
     }
 
     private fun relative(file: File, base: File): String =
-        file.absoluteFile.relativeTo(base.absoluteFile).invariantSeparatorsPath
+        (file.absoluteFile.relativeToOrNull(base.absoluteFile) ?: file.absoluteFile.normalize()).invariantSeparatorsPath
 
     private fun isSkipped(file: File, root: File, excluded: List<File>): Boolean {
         val absolute = file.absoluteFile.normalize()

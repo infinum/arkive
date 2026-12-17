@@ -108,4 +108,11 @@ class ProjectTreesTest {
         ProjectBuilder.builder().withName(name).withParent(root).withProjectDir(File(root.projectDir, name)).build().also {
             it.pluginManager.apply("java-library")
         }
+
+    @Test
+    fun ancestorPathsAreTheParentProjectsBelowTheRoot() {
+        assertEquals(listOf(":features:ui", ":features"), ProjectTrees.ancestorPaths(":features:ui:app"))
+        assertEquals(emptyList<String>(), ProjectTrees.ancestorPaths(":app"))
+        assertEquals(emptyList<String>(), ProjectTrees.ancestorPaths(":"))
+    }
 }

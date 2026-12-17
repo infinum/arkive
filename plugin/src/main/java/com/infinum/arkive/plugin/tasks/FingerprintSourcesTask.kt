@@ -79,7 +79,7 @@ internal abstract class FingerprintSourcesTask : DefaultTask() {
             InputFingerprint.of(
                 moduleDir = moduleDir.get().asFile,
                 excludedDirs = excludedDirs.files.toList(),
-                extraFiles = BuildLogic.files(root, includedBuildDirs.files),
+                extraFiles = BuildLogic.files(root, includedBuildDirs.files, ancestorDirs()),
                 extraBase = root,
                 dependencies = dependencies(),
             )
@@ -88,6 +88,11 @@ internal abstract class FingerprintSourcesTask : DefaultTask() {
         } catch (e: UncheckedIOException) {
             failed(e)
         }
+
+    private fun ancestorDirs(): List<File> {
+        val projects = projectDirs.get()
+        return ProjectTrees.ancestorPaths(projectPath.get()).mapNotNull(projects::get)
+    }
 
     private fun dependencies(): List<ProjectTree> {
         val projects = projectDirs.get()

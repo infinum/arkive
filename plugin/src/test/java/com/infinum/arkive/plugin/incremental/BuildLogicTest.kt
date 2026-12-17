@@ -17,8 +17,8 @@ class BuildLogicTest {
             writeText(path)
         }
 
-    private fun collect(includedBuilds: List<File> = emptyList()): List<String> =
-        BuildLogic.files(temp.root, includedBuilds).map { it.relativeTo(temp.root).invariantSeparatorsPath }
+    private fun collect(includedBuilds: List<File> = emptyList(), ancestors: List<File> = emptyList()): List<String> =
+        BuildLogic.files(temp.root, includedBuilds, ancestors).map { it.relativeTo(temp.root).invariantSeparatorsPath }
 
     @Test
     fun rootBuildFilesAreCollectedButNotOtherRootFiles() {
@@ -40,6 +40,7 @@ class BuildLogicTest {
         write("gradle/plugins/src/main/kotlin/Convention.kt")
         write("gradle/wrapper/gradle-wrapper.properties")
         write("gradle/wrapper/gradle-wrapper.jar")
+        write("gradle/plugins/build.gradle.kts")
         write("gradle/plugins/build/classes/Convention.class")
         write("gradle/plugins/.gradle/state.bin")
 
@@ -47,6 +48,7 @@ class BuildLogicTest {
             listOf(
                 "gradle/android.gradle",
                 "gradle/libs.versions.toml",
+                "gradle/plugins/build.gradle.kts",
                 "gradle/plugins/src/main/kotlin/Convention.kt",
                 "gradle/wrapper/gradle-wrapper.properties",
             ),
@@ -70,6 +72,31 @@ class BuildLogicTest {
                 "convention/src/main/kotlin/Android.kt",
             ),
             collect(includedBuilds = listOf(File(temp.root, "convention"))),
+        )
+    }
+
+    @Test
+    fun sourcePackagesNamedBuildAreCollected() {
+        write("buildSrc/build.gradle.kts")
+        write("buildSrc/src/main/kotlin/com/acme/build/Convention.kt")
+        write("buildSrc/build/classes/Convention.class")
+
+        assertEquals(
+            listOf("buildSrc/build.gradle.kts", "buildSrc/src/main/kotlin/com/acme/build/Convention.kt"),
+            collect(),
+        )
+    }
+
+    @Test
+    fun ancestorProjectBuildFilesAreCollectedWithoutTheirOtherFiles() {
+        write("features/build.gradle.kts")
+        write("features/gradle.properties")
+        write("features/README.md")
+        write("features/app/build.gradle.kts")
+
+        assertEquals(
+            listOf("features/build.gradle.kts", "features/gradle.properties"),
+            collect(ancestors = listOf(File(temp.root, "features"))),
         )
     }
 }

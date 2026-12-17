@@ -59,10 +59,21 @@ class InputFingerprintTest {
         val dir = write(folder.root, "classes/a/B.class", "bytes").parentFile.parentFile
 
         val before = InputFingerprint.classpath(listOf(jar, dir))
-        val moved = InputFingerprint.classpath(listOf(dir, movedJar))
+        val moved = InputFingerprint.classpath(listOf(movedJar, dir))
 
         assertEquals(setOf("classpath:content"), before.keys)
         assertEquals(before, moved)
+    }
+
+    @Test
+    fun classpathEntryOrderChangesTheKey() {
+        val first = write(folder.root, "a/theme.txt", "red").parentFile
+        val second = write(folder.root, "b/theme.txt", "blue").parentFile
+
+        assertNotEquals(
+            InputFingerprint.classpath(listOf(first, second)),
+            InputFingerprint.classpath(listOf(second, first)),
+        )
     }
 
     @Test

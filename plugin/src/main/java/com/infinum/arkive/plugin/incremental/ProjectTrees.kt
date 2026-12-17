@@ -17,6 +17,11 @@ internal data class ProjectTree(
 
 internal object ProjectTrees {
 
+    fun ancestorPaths(path: String): List<String> =
+        generateSequence(path) { current -> current.substringBeforeLast(':').takeIf(String::isNotEmpty) }
+            .drop(1)
+            .toList()
+
     fun nestedProjectDirs(dir: File, projectDirs: Collection<File>): List<File> {
         val root = dir.absoluteFile.normalize()
         return projectDirs.filter { other ->
