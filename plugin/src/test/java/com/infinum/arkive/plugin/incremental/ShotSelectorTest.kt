@@ -24,6 +24,7 @@ class ShotSelectorTest {
             "b" to listOf("Screen.kt", "Card.kt"),
             "c" to listOf("Other.kt"),
         ),
+        attributableFileNames = attributable.sorted(),
     )
 
     private fun select(
@@ -93,5 +94,18 @@ class ShotSelectorTest {
             ("classpath:content" to "changed") +
             ("src/main/Card.kt" to "changed")
         assertEquals(Selection.All("classpath:content changed"), select(current))
+    }
+
+    @Test
+    fun fileThatBecameAttributableSelectsAll() {
+        val state = previous.copy(attributableFileNames = listOf("Card.kt", "Screen.kt"))
+        val current = fingerprint + ("src/main/Other.kt" to "changed")
+        assertEquals(Selection.All("src/main/Other.kt changed"), select(current, state = state))
+    }
+
+    @Test
+    fun newAttributableFileKeepsEveryPreviousComponent() {
+        val current = fingerprint + ("src/main/New.kt" to "9")
+        assertEquals(Selection.Skip(setOf("a", "b", "c")), select(current, attributableFiles = attributable + "New.kt"))
     }
 }

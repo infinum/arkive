@@ -32,7 +32,7 @@ internal object ShotSelector {
         }
         val changed = (previous.fingerprint.keys + current.keys)
             .filter { previous.fingerprint[it] != current[it] }
-        changed.sorted().firstOrNull { !isAttributable(it, attributable) }?.let { key ->
+        changed.sorted().firstOrNull { !isAttributable(it, attributable) || !wasAttributable(it, previous) }?.let { key ->
             return Selection.All("$key changed")
         }
         val changedNames = changed.map { File(it).name }.toSet()
@@ -41,6 +41,9 @@ internal object ShotSelector {
             .keys
         return Selection.Skip(skip)
     }
+
+    private fun wasAttributable(key: String, previous: IncrementalState): Boolean =
+        key !in previous.fingerprint || File(key).name in previous.attributableFileNames
 
     private fun isAttributable(key: String, attributable: Set<String>): Boolean =
         UNATTRIBUTABLE_PREFIXES.none(key::startsWith) &&

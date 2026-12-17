@@ -45,6 +45,8 @@ class ShotSelectionTest {
 
     private val current = IncrementalState("cfg", fingerprint, emptyMap())
 
+    private val pending = current.copy(attributableFileNames = listOf("Card.kt"))
+
     private val noGoldens = Goldens("NONE", emptyList())
 
     private fun decide(
@@ -55,12 +57,12 @@ class ShotSelectionTest {
 
     @Test
     fun missingStateIsNoPreviousState() {
-        assertEquals(Decision(Selection.All("no previous state"), current), decide(state = null))
+        assertEquals(Decision(Selection.All("no previous state"), pending), decide(state = null))
     }
 
     @Test
     fun corruptStateIsUnreadable() {
-        assertEquals(Decision(Selection.All("state unreadable"), current), decide(state = "{not json"))
+        assertEquals(Decision(Selection.All("state unreadable"), pending), decide(state = "{not json"))
     }
 
     @Test
@@ -69,11 +71,11 @@ class ShotSelectionTest {
         val changed = IncrementalState("cfg", fingerprint + ("src/main/Gone.kt" to "x"), state.componentFiles)
 
         assertEquals(
-            Decision(Selection.Skip(setOf("a", "b")), current.copy(componentFiles = state.componentFiles)),
+            Decision(Selection.Skip(setOf("a", "b")), pending.copy(componentFiles = state.componentFiles)),
             decide(state = toJson(state)),
         )
         assertEquals(
-            Decision(Selection.All("src/main/Gone.kt changed"), current),
+            Decision(Selection.All("src/main/Gone.kt changed"), pending),
             decide(state = toJson(changed)),
         )
     }
@@ -82,7 +84,7 @@ class ShotSelectionTest {
     fun forcedFullRunRecordsEverythingAndCarriesNothing() {
         val state = IncrementalState("cfg", fingerprint, mapOf("a" to listOf("Card.kt")))
         assertEquals(
-            Decision(Selection.All("several variants in the same run"), current),
+            Decision(Selection.All("several variants in the same run"), pending),
             decide(state = toJson(state), forceFullReason = "several variants in the same run"),
         )
     }
@@ -93,7 +95,7 @@ class ShotSelectionTest {
         val goldens = Goldens("BASE", listOf("com.infinum.arkive_ArkiveSnapshotTestGenerator_a.png"))
 
         assertEquals(
-            Decision(Selection.Skip(setOf("a")), current.copy(componentFiles = mapOf("a" to listOf("Card.kt")))),
+            Decision(Selection.Skip(setOf("a")), pending.copy(componentFiles = mapOf("a" to listOf("Card.kt")))),
             decide(state = toJson(state), goldens = goldens),
         )
     }

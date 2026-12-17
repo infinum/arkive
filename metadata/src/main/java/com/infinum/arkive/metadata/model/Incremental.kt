@@ -13,4 +13,5 @@ public data class IncrementalState(
     @SerialName("config") val config: String,
     @SerialName("fingerprint") val fingerprint: Map<String, String>,
     @SerialName("componentFiles") val componentFiles: Map<String, List<String>>,
+    @SerialName("attributableFileNames") val attributableFileNames: List<String> = emptyList(),
 )

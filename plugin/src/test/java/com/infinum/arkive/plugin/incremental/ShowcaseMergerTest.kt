@@ -211,6 +211,7 @@ class ShowcaseMergerTest {
             "cfg",
             mapOf("Card.kt" to "2"),
             mapOf("a" to listOf("Avatar.kt"), "b" to listOf("Card.kt"), "gone" to listOf("Gone.kt")),
+            attributableFileNames = listOf("Avatar.kt", "Card.kt"),
         )
         val merge = MergeResult(listOf(item("a"), item("b")), missingSkipped = emptySet())
 
