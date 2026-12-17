@@ -46,4 +46,25 @@ class SnapshotsGrabberImplTest {
         assertTrue(grabbed.isEmpty())
         assertEquals(listOf("com.infinum.arkive_Test_com-app-card.png"), images.list()!!.sorted())
     }
+
+    @Test
+    fun unreferencedImagesArePrunedButGoldensStay() {
+        // Under snapshotRetention ALL a renamed component's old golden stays in the golden
+        // directory, so every grab copies it again; the showcase JSON no longer uses it.
+        val goldens = folder.newFolder("snapshots")
+        File(goldens, "com.infinum.arkive_Test_com-app-card.png").writeText("current")
+        File(goldens, "com.infinum.arkive_Test_com-app-oldname.png").writeText("orphan")
+        val images = folder.newFolder("showcase", "images")
+        val grabber = SnapshotsGrabberImpl(goldens, logger)
+        grabber.grabSnapshots(images)
+
+        val pruned = grabber.pruneUnreferenced(images, setOf("com.infinum.arkive_Test_com-app-card.png"))
+
+        assertEquals(1, pruned)
+        assertEquals(listOf("com.infinum.arkive_Test_com-app-card.png"), images.list()!!.sorted())
+        assertEquals(
+            listOf("com.infinum.arkive_Test_com-app-card.png", "com.infinum.arkive_Test_com-app-oldname.png"),
+            goldens.list()!!.sorted(),
+        )
+    }
 }

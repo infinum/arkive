@@ -6,6 +6,7 @@ import com.infinum.arkive.plugin.extensions.SnapshotRetention
 import com.infinum.arkive.plugin.generators.ShowcaseGeneratorImpl
 import com.infinum.arkive.plugin.services.GrabbedSnapshot
 import com.infinum.arkive.plugin.services.KSPMetaDataLoader
+import com.infinum.arkive.plugin.services.SnapshotsGrabber
 import com.infinum.arkive.plugin.services.SnapshotsGrabberImpl
 import com.infinum.arkive.plugin.services.UiTreeGrabber
 import com.infinum.arkive.plugin.utils.ArkiveVersion
@@ -156,6 +157,7 @@ internal abstract class GenerateShowcaseTask : SourceTask() {
             )
         }
 
+        pruneUnusedImages(snapshotsGrabber, moduleItems)
         val pairedTrees = uiTreeGrabber.copyReferenced(moduleItems, uiTrees, outputDirectory.get().asFile)
         logger.info("Arkive: paired $pairedTrees ui tree(s) with the showcase")
         applyRetention(grabbed, moduleItems)
@@ -188,6 +190,22 @@ internal abstract class GenerateShowcaseTask : SourceTask() {
                 "Arkive: removed ${removed.size} consumed snapshot(s) from the golden directory " +
                     "(snapshotRetention = $retention)",
             )
+        }
+    }
+
+    /**
+     * Keeps only the copied images the showcase references (base shots and variants, by
+     * file name). Orphaned goldens of renamed or removed components are grabbed too; see
+     * [SnapshotsGrabber.pruneUnreferenced].
+     */
+    private fun pruneUnusedImages(grabber: SnapshotsGrabber, items: List<ShowcaseItem>) {
+        val referenced = items
+            .flatMap { item -> listOf(item.snapshotPath) + item.variants.map { it.snapshotPath } }
+            .map { File(it).name }
+            .toSet()
+        val pruned = grabber.pruneUnreferenced(outputDirectory.get().dir(IMAGES_OUTPUT_PATH).asFile, referenced)
+        if (pruned > 0) {
+            logger.info("Arkive: dropped $pruned copied snapshot(s) the showcase doesn't use")
         }
     }
 
