@@ -43,7 +43,7 @@ internal object ShotSelector {
     }
 
     private fun wasAttributable(key: String, previous: IncrementalState): Boolean =
-        key !in previous.fingerprint || File(key).name in previous.attributableFileNames
+        key in previous.fingerprint && File(key).name in previous.attributableFileNames
 
     private fun isAttributable(key: String, attributable: Set<String>): Boolean =
         UNATTRIBUTABLE_PREFIXES.none(key::startsWith) &&

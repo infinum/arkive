@@ -104,8 +104,8 @@ class ShotSelectorTest {
     }
 
     @Test
-    fun newAttributableFileKeepsEveryPreviousComponent() {
+    fun newAttributableFileSelectsAll() {
         val current = fingerprint + ("src/main/New.kt" to "9")
-        assertEquals(Selection.Skip(setOf("a", "b", "c")), select(current, attributableFiles = attributable + "New.kt"))
+        assertEquals(Selection.All("src/main/New.kt changed"), select(current, attributableFiles = attributable + "New.kt"))
     }
 }
