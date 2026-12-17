@@ -7,6 +7,10 @@
 //
 // Deploy: ./gradlew publishToMavenCentral (upload, then release manually at
 // central.sonatype.com/publishing) or ./gradlew publishAndReleaseToMavenCentral.
+// Any publish…ToMavenCentralRepository run uploads a deployment when the build ends if
+// Central credentials are configured. To inspect a bundle without using quota, run it with
+// none (SONATYPE_USERNAME/SONATYPE_PASS unset, no mavenCentralUsername/Password in any
+// gradle.properties): the zip is written to build/publish/ before the upload fails.
 apply plugin: "com.vanniktech.maven.publish"
 
 // The publish plugin sets publication coordinates but NOT the project's own
@@ -30,4 +34,63 @@ mavenPublishing {
         project.findProperty("signingInMemoryKey") != null) {
         signAllPublications()
     }
+}
+
+// Maven Central requires an .asc signature for every file and an .md5 + .sha1 for every
+// file that is not an .asc, nothing more. Gradle also writes .sha256/.sha512 for every file
+// and checksums for the .asc files themselves, and the publish plugin zips its whole
+// staging repository, so those optional files used to be 60% of a release. Infinum's org
+// shares a monthly Central quota (7 releases, 80 MB, 5,360 files; check
+// central.sonatype.com/publishing/usage before releasing): untrimmed, one Arkive release
+// was ~1,340 files; trimmed, with the annotations' 6 targets, it is ~260.
+//
+// The plugin zips the staging repository when the build finishes, after this task runs.
+// The path is a vanniktech implementation detail (0.34.0: publishToMavenCentral in
+// MavenPublishBaseExtension), so a missing folder fails the build: an upgrade that moves it
+// must not silently ship every optional checksum again. Gradle's
+// org.gradle.internal.publish.checksums.insecure property would drop the .sha256/.sha512
+// files, but nothing drops the .asc checksums, so this task handles all four kinds.
+def centralStagingRepo = layout.buildDirectory.dir("publishing/mavenCentral")
+def isSnapshotVersion = version.toString().endsWith("-SNAPSHOT")
+def optionalCentralFiles = [".sha256", ".sha512", ".asc.md5", ".asc.sha1"]
+
+def trimMavenCentralBundle = tasks.register("trimMavenCentralBundle") {
+    description = "Removes the optional checksum files from the Maven Central staging repository."
+    // Snapshots go straight to the remote snapshot repository: there is nothing to trim.
+    onlyIf { !isSnapshotVersion }
+    doLast { task ->
+        def stagingDir = centralStagingRepo.get().asFile
+        if (!stagingDir.isDirectory()) {
+            throw new GradleException(
+                "Arkive: the Maven Central staging repository $stagingDir does not exist. The " +
+                    "publish plugin probably moved it: update trimMavenCentralBundle in " +
+                    "maven-publish.gradle, or every release uploads the optional checksums again."
+            )
+        }
+        int removed = 0
+        int kept = 0
+        stagingDir.traverse(type: groovy.io.FileType.FILES) { file ->
+            if (optionalCentralFiles.any { file.name.endsWith(it) }) {
+                if (!file.delete()) {
+                    throw new GradleException("Arkive: could not delete $file from the Maven Central bundle.")
+                }
+                removed++
+            } else if (!file.name.startsWith("maven-metadata")) {
+                kept++
+            }
+        }
+        task.logger.lifecycle(
+            "Arkive: removed $removed optional checksum files, $kept files left in the Maven Central bundle."
+        )
+    }
+}
+
+// After every publication of this module has been written to the staging repository.
+tasks.withType(PublishToMavenRepository).configureEach { publishTask ->
+    if (publishTask.name.endsWith("ToMavenCentralRepository")) {
+        publishTask.finalizedBy(trimMavenCentralBundle)
+    }
+}
+trimMavenCentralBundle.configure {
+    mustRunAfter(tasks.withType(PublishToMavenRepository))
 }
