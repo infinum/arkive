@@ -473,7 +473,9 @@ It records everything when:
 - `uiTree` is off (it warns).
 
 With `snapshotRetention` `BASE` or `ALL`, a component whose base golden is missing from the
-golden directory is always recorded, so `verifyShowcase<Variant>` has every golden it needs.
+golden directory is always recorded, so `verifyShowcase<Variant>` has every base golden it
+needs. Variant goldens are not checked: if you delete one under `ALL`, force a full
+recording (below) to restore it.
 
 Each run logs what it decided, e.g.
 `Arkive: incremental recording — 31 component(s) kept, re-recording the rest`.

@@ -519,9 +519,14 @@ Design decisions (the why):
   in two steps. `fingerprintSources<Variant>` hashes the source side before anything
   reads it: the module dir minus its build dir, golden dir, hidden dirs and nested
   project dirs (module-relative keys); the build logic (`BuildLogic`: every `*.gradle`,
-  `*.gradle.kts`, `*.toml`, `*.properties` in the root dir, all of `gradle/` minus the
-  wrapper jar, `buildSrc`, `build-logic` and every `gradle.includedBuilds` dir, minus
-  build/hidden dirs) as `extra:<root-relative path>` (`gradle.includedBuilds` also lists
+  `*.gradle.kts`, `*.toml`, `*.properties` in the root dir and in every ancestor
+  project's dir (`features/` for `:features:app`: its `subprojects {}` and
+  `gradle.properties` reach the module), all of `gradle/` minus the wrapper jar,
+  `buildSrc`, `build-logic` and every `gradle.includedBuilds` dir, minus hidden dirs and
+  build dirs — a `build` dir at the walked root or beside a `build.gradle*`/
+  `settings.gradle*`, so a source package named `build` is still hashed) as
+  `extra:<root-relative path>`, or the absolute path for a file on another root (a
+  Windows drive) (`gradle.includedBuilds` also lists
   `pluginManagement { includeBuild(…) }` builds — verified on Gradle 9.6.1); every
   project dependency (`ProjectTrees.trackedPaths`: transitive
   `ProjectComponentIdentifier`s of the variant's test runtime classpath resolution result,
@@ -536,8 +541,9 @@ Design decisions (the why):
   in ITS build dir, which the classpath key covers. Over-tracking (a declared
   `lintChecks` or `androidTestImplementation` project) only costs full recordings.
   `selectShots` adds the test classpath outside the module's build dir as ONE
-  `classpath:content` key hashing the sorted entry content hashes (absolute
-  transform-cache paths move, e.g. on `--build-cache`, and used to force `All`). A
+  `classpath:content` key hashing the entry content hashes in classpath order (absolute
+  transform-cache paths move, e.g. on `--build-cache`, and used to force `All`; the
+  order stays, since it decides which entry's resource wins). A
   commit sha misses an edit that was recorded and then reverted without a commit.
 - **Attributable files.** A changed path is attributable only if it is a `.kt` file whose
   base name is in KSP's `arkive/source_files.json` (`SourceFilesSpec` +
@@ -551,7 +557,11 @@ Design decisions (the why):
 - **Selection** (`ShotSelector`): `All(reason)` when there is no previous state, the config
   key differs (`RecordingConfig`: variant, engine, device, testApplication,
   enableVariants, enablePreviewParameters, previewTheme(s), snapshotRetention, Arkive
-  version), or any changed or removed path is not attributable. Otherwise `Skip` = every
+  version), or any changed or removed path is not attributable — now, or, for a path the
+  previous fingerprint had, in the previous state too (`attributableFileNames`, written
+  from `source_files.json` at selection): a file that just became attributable, e.g. by
+  dropping `@ReadOnlyComposable` or `inline`, left no trace in the old trees. A new file
+  only needs to be attributable now. Otherwise `Skip` = every
   component in the state whose file set doesn't contain a changed base name. Under
   `BASE`/`ALL` retention, `ShotSelection.keepRecordedGoldens` then drops every id with no
   base golden on disk, matched by the EXACT name (built from `SnapshotNames`), any case
@@ -559,7 +569,9 @@ Design decisions (the why):
   `com.infinum.arkive_arkivesnapshottestgenerator_<id>.png` (Roborazzi) or
   `…_testallcomposablefunctions_<id>.png` (Paparazzi's base method). A suffix match let
   `com.lib_com.app-card`'s golden stand in for `com.app-card`. So switching from `NONE` or
-  deleting goldens can't leave `verifyShowcase` without them.
+  deleting base goldens can't leave `verifyShowcase` without them. Variant goldens are not
+  checked: under `ALL`, a deleted variant golden fails `verifyShowcase` until a forced
+  full recording (README) restores it — a failure, never a stale render.
 - **Skip list, not shoot list.** Ids not on it (new previews, components without trees,
   `@ArkiveView`s) are always shot. Skip ids, state keys and showcase `component.id` are
   the same string (`ComposeHolder.functionId`).
@@ -582,7 +594,10 @@ Design decisions (the why):
   grabbed; any other id uses only the fresh item; ids no longer in the KSP metadata are
   dropped.
 - **State is written last**, only after the showcase. A crashed recording can't mark files
-  as recorded. A skipped id with no intact previous item deletes the state and warns
+  as recorded. `GenerateShowcaseTask` also deletes `state.json` before it changes the
+  output (before grabbing, when there is anything to grab, and past the keep-previous
+  early return, never on it): a crash mid-generation would otherwise leave the old state
+  beside new images, and reverting the edit would then keep them. A skipped id with no intact previous item deletes the state and warns
   "showcase incomplete", so the next run records everything.
 - **One state per module** (the showcase output dir is shared by all variants); the
   variant is in the config key, so switching variants forces `All`.
@@ -633,7 +648,8 @@ Details the design relies on:
   `-Darkive.selection.skip=<path>` through `SkipListArgumentProvider`. The skip file's
   CONTENT is a test-task input (`PathSensitivity.NONE`), so a changed selection re-runs
   the test even with no code change. It also clears `build/arkive/uitree/<variant>/` in a
-  `doFirst` (`ClearDirectoryAction`), so a crashed re-shot can't pair with a stale tree.
+  `doFirst` (`ClearDirectoryAction`, which fails the test task when it can't), so a
+  crashed re-shot can't pair with a stale tree.
   The clear runs only when the test task executes, not when it is UP-TO-DATE.
 - `GenerateShowcaseTask` is not build-cacheable (no load, no store) while `pending.json`
   exists: a FROM-CACHE result would skip state promotion. The early return that keeps
@@ -677,7 +693,8 @@ only `trail_blaze`'s value → `re-recording everything
 color → no change → `32 kept` → reverting the value → `re-recording everything (…colors.xml
 changed)`, the badge back in the old color → `32 kept`. `generateWebShowcase` +
 `check_uitree.py`: 606/606 trees.
-CI repeats this on every PR (`check_incremental.py`, after `generateWebShowcase`): an
-unchanged run must keep components with byte-identical images, an `Avatars.kt` edit must
+CI repeats this on every PR (`check_incremental.py`, after `generateWebShowcase`): two
+unchanged runs must keep components with byte-identical images (the second records
+nothing, so it takes the keep-previous path, which must leave the state), an `Avatars.kt` edit must
 keep components and match a full recording byte for byte, and a `:sampleLib` color change
-must record everything, naming `colors.xml`. It reverts its edits at the end.
+must record everything, naming `colors.xml`. It restores both files' original bytes at the end.

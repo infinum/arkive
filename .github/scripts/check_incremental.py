@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Proves incremental recording end to end on :sample: an unchanged run keeps everything, a
+"""Proves incremental recording end to end on :sample: unchanged runs keep everything, a
 composable edit re-records only what uses it and matches a full recording, and a change in a
 project dependency records everything. Run from the repo root after generateWebShowcase."""
 import hashlib
@@ -57,9 +57,10 @@ def main():
     if not full:
         fail(f"no images in {IMAGES}; run generateWebShowcase first")
 
-    expect(record(TASK), "component(s) kept")
-    if images() != full:
-        fail("an unchanged run changed images")
+    for _ in range(2):
+        expect(record(TASK), "component(s) kept")
+        if images() != full:
+            fail("an unchanged run changed images")
 
     edit(AVATARS, "width = 1.dp", "width = 3.dp")
     expect(record(TASK), "component(s) kept")
@@ -71,7 +72,8 @@ def main():
 
     shutil.rmtree(STATE)
     expect(record(TEST_TASK, "--rerun", TASK), "re-recording everything (no previous state)")
-    mismatched = sorted(name for name, digest in images().items() if incremental.get(name) != digest)
+    recorded = images()
+    mismatched = sorted(name for name in recorded.keys() | incremental.keys() if recorded.get(name) != incremental.get(name))
     if mismatched:
         fail(f"incremental recording differs from a full recording: {mismatched[:5]}")
 
@@ -80,7 +82,9 @@ def main():
     print("OK: incremental recording")
 
 
+originals = {path: path.read_bytes() for path in (AVATARS, LIB_COLORS)}
 try:
     main()
 finally:
-    subprocess.run(["git", "checkout", "--", str(AVATARS), str(LIB_COLORS)], check=False)
+    for path, content in originals.items():
+        path.write_bytes(content)

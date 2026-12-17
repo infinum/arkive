@@ -96,7 +96,7 @@ jobs:
       - name: Check every snapshot has a UI tree
         run: python3 .github/scripts/check_uitree.py samples/build/generated/arkive/showcase
 
-      # Re-records :sample after targeted edits: unchanged run keeps everything, a composable
+      # Re-records :sample after targeted edits: unchanged runs keep everything, a composable
       # edit re-records only its users and matches a full recording, a :sampleLib resource
       # change records everything.
       - name: Check incremental recording
