@@ -40,6 +40,18 @@ class SourceInfoTest {
         )
 
     @Test
+    fun fileNamesKeepParenthesesCommasAndAtSigns() {
+        assertEquals(
+            SourceDefinition("Card(Compact).kt", sampleHash),
+            SourceInfo.definition("C(cardLabel):Card(Compact).kt#ltqayh"),
+        )
+        assertEquals(
+            SourceDefinition("Card@2x,v1.kt", sampleHash),
+            SourceInfo.definition("C(Card)12@34L5:Card@2x,v1.kt#ltqayh"),
+        )
+    }
+
+    @Test
     fun groupWithoutFileHasNoDefinition() {
         assertNull(SourceInfo.definition("C101@5233L9"))
         assertNull(SourceInfo.definition("C(Avatar)N(initials,modifier,size:c#ui.unit.Dp)35@1264L375"))

@@ -8,7 +8,7 @@ internal data class SourceDefinition(
 internal object SourceInfo {
 
     private const val PACKAGE_HASH_RADIX = 36
-    private val FILE_SUFFIX = Regex(":([^:#,()@]+)#(-?[0-9a-z]+)$")
+    private val FILE_SUFFIX = Regex(":([^:#]+)#(-?[0-9a-z]+)$")
 
     fun definition(sourceInfo: String): SourceDefinition? {
         val match = FILE_SUFFIX.find(sourceInfo) ?: return null
