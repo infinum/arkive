@@ -32,23 +32,28 @@ internal class ComposeVariantSpec(
     // the JVM's 64KB method limit on large modules (MethodTooLargeException). Sorted so the
     // chunking is stable across builds.
     override fun write() {
-        holders.sortedBy { it.functionId }
-            .chunked(COMPONENTS_PER_FILE)
-            .forEachIndexed { index, chunk ->
-                val fileSpec = FileSpec.builder(Constants.PACKAGE_NAME, "$SIMPLE_NAME$index")
-                chunk.forEach { holder ->
-                    fileSpec.addFunction(generatePreviewFunction(holder))
-                    fileSpec.addFunction(generatePreviewVariantsFunction(holder))
-                }
+        chunks().forEachIndexed { index, chunk ->
+            fileSpec(index, chunk).writeTo(
+                codeGenerator = codeGenerator,
+                aggregating = true,
+                originatingKSFiles = chunk.mapNotNull { it.function.containingFile }.distinct(),
+            )
+        }
+    }
 
-                fileSpec
-                    .build()
-                    .writeTo(
-                        codeGenerator = codeGenerator,
-                        aggregating = true,
-                        originatingKSFiles = chunk.mapNotNull { it.function.containingFile }.distinct(),
-                    )
-            }
+    // Every file write() emits, in order.
+    internal fun fileSpecs(): List<FileSpec> = chunks().mapIndexed { index, chunk -> fileSpec(index, chunk) }
+
+    private fun chunks(): List<List<ComposeHolder>> =
+        holders.sortedBy { it.functionId }.chunked(COMPONENTS_PER_FILE)
+
+    private fun fileSpec(index: Int, chunk: List<ComposeHolder>): FileSpec {
+        val fileSpec = FileSpec.builder(Constants.PACKAGE_NAME, "$SIMPLE_NAME$index")
+        chunk.forEach { holder ->
+            fileSpec.addFunction(generatePreviewFunction(holder))
+            fileSpec.addFunction(generatePreviewVariantsFunction(holder))
+        }
+        return fileSpec.build()
     }
 
     // Wrappers are named by the unique component id, not the bare function name — previews
@@ -58,14 +63,14 @@ internal class ComposeVariantSpec(
 
     private fun generatePreviewFunction(holder: ComposeHolder): FunSpec {
         return FunSpec.builder(holder.functionId)
-            .addParameter(createRunnerParameter())
+            .addParameter(ParameterSpec.builder(RUNNER_FUNCTION, runnerType()).build())
             .addCode(generateBaseVariant(holder.functionId, getComponentMember(holder), holder))
             .build()
     }
 
     private fun generatePreviewVariantsFunction(holder: ComposeHolder): FunSpec {
         val builder = FunSpec.builder("${holder.functionId}$VARIANTS_SUFFIX")
-            .addParameter(createRunnerParameter())
+            .addParameter(ParameterSpec.builder(RUNNER_FUNCTION, runnerType()).build())
 
         val functionComponent = getComponentMember(holder)
         val id = holder.functionId
@@ -97,20 +102,6 @@ internal class ComposeVariantSpec(
         return builder.build()
     }
 
-    private fun createRunnerParameter(): ParameterSpec {
-        return ParameterSpec.builder(
-            RUNNER_FUNCTION,
-            LambdaTypeName.get(
-                parameters = arrayOf(
-                    ClassName("kotlin", "String"),
-                    LambdaTypeName.get(returnType = UNIT)
-                        .copy(annotations = listOf(getComposableAnnotation())),
-                ),
-                returnType = UNIT,
-            ),
-        ).build()
-    }
-
     private fun getComponentMember(holder: ComposeHolder): MemberName {
         return MemberName(
             packageName = holder.packageName,
@@ -118,14 +109,9 @@ internal class ComposeVariantSpec(
         )
     }
 
-    private fun getComposableAnnotation(): AnnotationSpec {
-        return AnnotationSpec.builder(ClassName.bestGuess(ANNOTATION_COMPOSABLE))
-            .build()
-    }
-
     private fun generateBaseVariant(id: String, componentMember: MemberName, holder: ComposeHolder): CodeBlock {
         return CodeBlock.builder()
-            .addStatement("runner(%S) { %L }", id, componentContent(holder, componentMember))
+            .addStatement("runner(%S, %T.Default) { %L }", id, SHOT_CONFIG, componentContent(holder, componentMember))
             .build()
     }
 
@@ -140,9 +126,10 @@ internal class ComposeVariantSpec(
         val parameterCategory = "param-${parameterName.replace('_', '-')}"
         return CodeBlock.builder()
             .addStatement(
-                "%M().values.forEachIndexed { index, it -> runner(%L) { %L } }",
+                "%M().values.forEachIndexed { index, it -> runner(%L, %T.Default) { %L } }",
                 providerMember,
                 "\"${id}_${parameterCategory}_\${index}\"",
+                SHOT_CONFIG,
                 componentContent(holder, componentMember, argument = CodeBlock.of("it")),
             )
             .build()
@@ -219,23 +206,15 @@ internal class ComposeVariantSpec(
         return Pair(packageName, simpleName)
     }
 
+    // Font scale and density are device settings: the shot asks its engine for them through
+    // ArkiveShotConfig instead of overriding LocalDensity (see ArkiveShotConfig for why).
+
     private fun generateFontVariants(id: String, componentMember: MemberName, holder: ComposeHolder): List<CodeBlock> {
         val fontScales = listOf(FONT_SCALE_NORMAL, FONT_SCALE_LARGE, FONT_SCALE_LARGEST)
-        val fontVariantMember = MemberName(
-            packageName = COMPOSE_UTILS_PACKAGE,
-            simpleName = "FontVariant",
-        )
         val content = componentContent(holder, componentMember)
-
         return fontScales.map { scale ->
             CodeBlock.builder()
-                .addStatement(
-                    "runner(%S) { %M(scale = %Lf) { %L } }",
-                    "${id}_font_$scale",
-                    fontVariantMember,
-                    scale,
-                    content,
-                )
+                .addStatement("runner(%S, %T(fontScale = %Lf)) { %L }", "${id}_font_$scale", SHOT_CONFIG, scale, content)
                 .build()
         }
     }
@@ -249,21 +228,10 @@ internal class ComposeVariantSpec(
             "xxhdpi" to DENSITY_XXHDPI,
             "xxxhdpi" to DENSITY_XXXHDPI,
         )
-        val densityVariantMember = MemberName(
-            packageName = COMPOSE_UTILS_PACKAGE,
-            simpleName = "DensityVariant",
-        )
         val content = componentContent(holder, componentMember)
-
         return densities.map { (density, value) ->
             CodeBlock.builder()
-                .addStatement(
-                    "runner(%S) { %M(scale = %Lf) { %L } }",
-                    "${id}_density_$density",
-                    densityVariantMember,
-                    value,
-                    content,
-                )
+                .addStatement("runner(%S, %T(density = %Lf)) { %L }", "${id}_density_$density", SHOT_CONFIG, value, content)
                 .build()
         }
     }
@@ -279,12 +247,12 @@ internal class ComposeVariantSpec(
             simpleName = "LayoutDirectionVariant",
         )
         val content = componentContent(holder, componentMember)
-
         return layoutDirections.map { (directionName, isLtr) ->
             CodeBlock.builder()
                 .addStatement(
-                    "runner(%S) { %M(isLtr = %L) { %L } }",
+                    "runner(%S, %T.Default) { %M(isLtr = %L) { %L } }",
                     "${id}_layoutDirection_$directionName",
+                    SHOT_CONFIG,
                     layoutDirectionMember,
                     isLtr,
                     content,
@@ -297,7 +265,7 @@ internal class ComposeVariantSpec(
     // skin_<name>-<mode> for every skin (the default included) once there are several, so
     // all colorways sit in one category. UiModeVariant outermost, so a theme defaulting to
     // isSystemInDarkTheme() — including one a preview applies itself — already sees the
-    // flipped configuration.
+    // flipped configuration. Like layout direction, a Compose override on the default device.
     private fun generateUiModeVariants(id: String, componentMember: MemberName, holder: ComposeHolder): List<CodeBlock> {
         val uiModes = mapOf(UI_MODE_LIGHT to false, UI_MODE_DARK to true)
         val uiModeVariantMember = MemberName(
@@ -314,8 +282,9 @@ internal class ComposeVariantSpec(
             uiModes.map { (uiModeName, isDark) ->
                 CodeBlock.builder()
                     .addStatement(
-                        "runner(%S) { %M(isDark = %L) { %L } }",
+                        "runner(%S, %T.Default) { %M(isDark = %L) { %L } }",
                         prefix + uiModeName,
+                        SHOT_CONFIG,
                         uiModeVariantMember,
                         isDark,
                         componentContent(holder, componentMember, darkTheme = isDark, theme = theme),
@@ -332,6 +301,8 @@ internal class ComposeVariantSpec(
         private const val RUNNER_FUNCTION = "runner"
         private const val ANNOTATION_COMPOSABLE = "androidx.compose.runtime.Composable"
         private const val COMPOSE_UTILS_PACKAGE = "com.infinum.arkive.composeutils"
+
+        private val SHOT_CONFIG = ClassName(COMPOSE_UTILS_PACKAGE, "ArkiveShotConfig")
 
         // Compose Multiplatform ships its own PreviewParameter under the jetbrains
         // namespace; a common preview may use either FQN.
@@ -353,5 +324,20 @@ internal class ComposeVariantSpec(
 
         private const val UI_MODE_LIGHT = "light"
         private const val UI_MODE_DARK = "dark"
+
+        /**
+         * The shot callback every generated wrapper and the shooter take:
+         * `(shotName, ArkiveShotConfig, @Composable content) -> Unit`. The engine's generated
+         * test is the one implementing it, so the config reaches the engine.
+         */
+        fun runnerType(): LambdaTypeName = LambdaTypeName.get(
+            parameters = arrayOf(
+                ClassName("kotlin", "String"),
+                SHOT_CONFIG,
+                LambdaTypeName.get(returnType = UNIT)
+                    .copy(annotations = listOf(AnnotationSpec.builder(ClassName.bestGuess(ANNOTATION_COMPOSABLE)).build())),
+            ),
+            returnType = UNIT,
+        )
     }
 }
