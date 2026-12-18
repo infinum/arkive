@@ -554,17 +554,26 @@ Design decisions (the why):
   Root-package files are never attributable (`ModulePackages` drops `""`, so no tree
   records them). `extra:`/`project:`/`classpath:` keys are never attributable (a buildSrc
   or dependency file can share an app file's base name; a dependency's resources reach
-  the render through the module's own build dir).
+  the render through the module's own build dir). KSP also writes each attributable
+  name's signature hash (SHA-256; same-named files share one): the package plus every
+  non-private function's name, extension receiver, type parameters, parameters (names,
+  resolved types with type arguments, nullability and type annotations like
+  `@Composable`, vararg, whether it has a default) and `@Deprecated` arguments. Bodies,
+  default values and return types are not in it: they only affect callers of that
+  function, whose trees list the file.
 - **Selection** (`ShotSelector`): `All(reason)` when there is no previous state, the config
   key differs (`RecordingConfig`: variant, engine, device, testApplication,
   enableVariants, enablePreviewParameters, previewTheme(s), snapshotRetention, Arkive
   version), or any changed or removed path is not attributable — now, or, for a path the
-  previous fingerprint had, in the previous state too (`attributableFileNames`, written
-  from `source_files.json` at selection): a file that just became attributable, e.g. by
+  previous fingerprint had, in the previous state too (`attributableFiles`, name →
+  signature hash, written from `source_files.json` at selection): a file that just became attributable, e.g. by
   dropping `@ReadOnlyComposable` or `inline`, left no trace in the old trees. A new file
   always records everything: it can capture calls through overload resolution (a
   same-package `Label(Int)` beside `Label(Number)` takes over `Label(1)`) without the
-  caller's file changing. Otherwise `Skip` = every
+  caller's file changing. For the same reason a changed file whose signature hash differs
+  from the previous state's records everything: a `Label(Int)` added to an existing
+  `Labels.kt` can take over a call in a component whose tree never listed `Labels.kt`.
+  Otherwise `Skip` = every
   component in the state whose file set doesn't contain a changed base name. Under
   `BASE`/`ALL` retention, `ShotSelection.keepRecordedGoldens` then drops every id with no
   base golden on disk, matched by the EXACT name (built from `SnapshotNames`), any case
@@ -640,9 +649,6 @@ Details the design relies on:
   run before any task), so an edit saved there mid-build can count as recorded; and
   project dependencies a plugin adds lazily (`withDependencies`) or via substitution,
   when they are not on the test runtime classpath, aren't seen by the declared walk.
-  Known gap, not by design: an edit to an existing attributable file that adds an
-  overload a component in another file then resolves to (the `Label(Int)` case) keeps
-  that component, since its old tree doesn't list the edited file.
 - `selectShots<Variant>` (`SelectShotsTask`, never up-to-date) depends on the fingerprint
   task, reads `sources.json` (missing or unreadable → `IOException` → deletes state and
   pending, selects `All`), adds the classpath key, decides (`ShotSelection.decide`),
@@ -705,5 +711,9 @@ changed)`, the badge back in the old color → `32 kept`. `generateWebShowcase` 
 CI repeats this on every PR (`check_incremental.py`, after `generateWebShowcase`): two
 unchanged runs must keep components with byte-identical images (the second records
 nothing, so it takes the keep-previous path, which must leave the state), an `Avatars.kt` edit must
-keep components and match a full recording byte for byte, and a `:sampleLib` color change
-must record everything, naming `colors.xml`. It restores both files' original bytes at the end.
+keep components, an unused `Avatar(Char)` overload added next must record everything,
+naming `Avatars.kt`, and match the previous run byte for byte, and a `:sampleLib` color
+change must record everything, naming `colors.xml`. It restores both files' original
+bytes at the end. (`selectShots<Variant>` alone is no shortcut: without `generateShowcase`
+in the graph, `applyToGraph` returns early, the fingerprint lacks the `project:` keys,
+and the reason names one of them.)

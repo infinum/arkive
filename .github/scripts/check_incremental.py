@@ -1,18 +1,16 @@
 #!/usr/bin/env python3
 """Proves incremental recording end to end on :sample: unchanged runs keep everything, a
-composable edit re-records only what uses it and matches a full recording, and a change in a
-project dependency records everything. Run from the repo root after generateWebShowcase."""
+composable edit re-records only what uses it and matches a full recording, which a new overload
+in that file forces, and a change in a project dependency records everything. Run from the repo
+root after generateWebShowcase."""
 import hashlib
 import pathlib
-import shutil
 import subprocess
 import sys
 
 SAMPLES = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "samples").resolve()
 TASK = ":sample:generateShowcaseUatDebug"
-TEST_TASK = ":sample:testUatDebugUnitTest"
 IMAGES = SAMPLES / "sample/build/generated/arkive/showcase/images"
-STATE = SAMPLES / "sample/build/arkive/incremental"
 AVATARS = SAMPLES / "sample/src/main/java/com/infinum/arkive/sample/components/Avatars.kt"
 LIB_COLORS = SAMPLES / "sampleLib/src/main/res/values/colors.xml"
 LOG_PREFIX = "Arkive: incremental recording"
@@ -70,8 +68,13 @@ def main():
         fail(f"the Avatars.kt edit changed {len(changed)} of {len(full)} images")
     print(f"{len(changed)} of {len(full)} images re-recorded")
 
-    shutil.rmtree(STATE)
-    expect(record(TEST_TASK, "--rerun", TASK), "re-recording everything (no previous state)")
+    edit(
+        AVATARS,
+        "@Composable\nfun AvatarStack(",
+        "@Composable\nfun Avatar(initials: Char, modifier: Modifier = Modifier) {\n"
+        "    Avatar(initials.toString(), modifier)\n}\n\n@Composable\nfun AvatarStack(",
+    )
+    expect(record(TASK), "re-recording everything (src/main/java/com/infinum/arkive/sample/components/Avatars.kt changed)")
     recorded = images()
     mismatched = sorted(name for name in recorded.keys() | incremental.keys() if recorded.get(name) != incremental.get(name))
     if mismatched:

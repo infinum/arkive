@@ -459,10 +459,7 @@ other projects' outputs).
 When the only changed files are the module's own `.kt` files whose non-private top-level
 declarations are all plain `@Composable` functions (outside the root package), it
 re-records the components whose trees list those files, and keeps the rest. New previews,
-`@ArkiveView`s and components without a tree are always recorded. One edit it can miss:
-adding a composable overload that a component in another file then calls instead (a
-more specific `Label(Int)` beside `Label(Number)`). Force a full recording (below) after
-such an edit.
+`@ArkiveView`s and components without a tree are always recorded.
 
 It records everything when:
 
@@ -470,6 +467,9 @@ It records everything when:
 - the configuration changed: variant, engine, device, test application, themes,
   `enableVariants`, `enablePreviewParameters`, `snapshotRetention` or the Arkive version;
 - a tracked file was added;
+- such a `.kt` file changed the shape of its composables: a new or removed function, or a
+  changed name, parameter or receiver (a call in another file may now pick a different
+  overload);
 - any other tracked file changed or was removed, such as a theme file with
   `val Primary = Color(…)`, a resource, a build script, a file in another project or a
   library;
