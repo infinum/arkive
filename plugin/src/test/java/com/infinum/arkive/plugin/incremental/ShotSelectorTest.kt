@@ -6,7 +6,7 @@ import org.junit.Test
 
 class ShotSelectorTest {
 
-    private val attributable = setOf("Card.kt", "Screen.kt", "Other.kt")
+    private val attributable = mapOf("Card.kt" to "s1", "Screen.kt" to "s2", "Other.kt" to "s3")
 
     private val fingerprint = mapOf(
         "src/main/Card.kt" to "1",
@@ -24,14 +24,14 @@ class ShotSelectorTest {
             "b" to listOf("Screen.kt", "Card.kt"),
             "c" to listOf("Other.kt"),
         ),
-        attributableFileNames = attributable.sorted(),
+        attributableFiles = attributable,
     )
 
     private fun select(
         current: Map<String, String>,
         state: IncrementalState? = previous,
         config: String = "cfg",
-        attributableFiles: Set<String> = attributable,
+        attributableFiles: Map<String, String> = attributable,
     ) = ShotSelector.select(state, config, current, attributableFiles)
 
     @Test
@@ -98,7 +98,7 @@ class ShotSelectorTest {
 
     @Test
     fun fileThatBecameAttributableSelectsAll() {
-        val state = previous.copy(attributableFileNames = listOf("Card.kt", "Screen.kt"))
+        val state = previous.copy(attributableFiles = attributable - "Other.kt")
         val current = fingerprint + ("src/main/Other.kt" to "changed")
         assertEquals(Selection.All("src/main/Other.kt changed"), select(current, state = state))
     }
@@ -106,6 +106,15 @@ class ShotSelectorTest {
     @Test
     fun newAttributableFileSelectsAll() {
         val current = fingerprint + ("src/main/New.kt" to "9")
-        assertEquals(Selection.All("src/main/New.kt changed"), select(current, attributableFiles = attributable + "New.kt"))
+        assertEquals(Selection.All("src/main/New.kt changed"), select(current, attributableFiles = attributable + ("New.kt" to "s9")))
+    }
+
+    @Test
+    fun changedSignaturesSelectAll() {
+        val current = fingerprint + ("src/main/Other.kt" to "changed")
+        assertEquals(
+            Selection.All("src/main/Other.kt changed"),
+            select(current, attributableFiles = attributable + ("Other.kt" to "overload added")),
+        )
     }
 }

@@ -70,7 +70,7 @@ internal object ShotSelection {
     fun decide(
         stateFile: File,
         current: IncrementalState,
-        attributable: Set<String>,
+        attributable: Map<String, String>,
         forceFullReason: String?,
         goldens: Goldens,
     ): Decision {
@@ -86,7 +86,7 @@ internal object ShotSelection {
         val carried = (selection as? Selection.Skip)
             ?.let { skip -> previous.getOrNull()?.componentFiles.orEmpty().filterKeys { it in skip.ids } }
             .orEmpty()
-        return Decision(selection, current.copy(componentFiles = carried, attributableFileNames = attributable.sorted()))
+        return Decision(selection, current.copy(componentFiles = carried, attributableFiles = attributable.toSortedMap()))
     }
 
     fun keepRecordedGoldens(selection: Selection, goldens: Goldens): Selection {
@@ -112,9 +112,9 @@ internal object ShotSelection {
         runCatching { fromJson<Map<String, String>>(sourcesJson.readText()) }
             .getOrElse { throw IOException("unreadable ${sourcesJson.name}: ${it.message}", it) }
 
-    fun attributableFileNames(sourceFilesJson: File): Set<String> =
-        runCatching { fromJson<SourceFiles>(sourceFilesJson.readText()).attributableFileNames.toSet() }
-            .getOrDefault(emptySet())
+    fun attributableFiles(sourceFilesJson: File): Map<String, String> =
+        runCatching { fromJson<SourceFiles>(sourceFilesJson.readText()).attributableFiles }
+            .getOrDefault(emptyMap())
 
     fun fingerprintFailed(error: Exception): Selection.All =
         Selection.All("fingerprint failed: ${error.message}")

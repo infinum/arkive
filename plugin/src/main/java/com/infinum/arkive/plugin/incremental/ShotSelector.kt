@@ -22,7 +22,7 @@ internal object ShotSelector {
         previous: IncrementalState?,
         config: String,
         current: Map<String, String>,
-        attributable: Set<String>,
+        attributable: Map<String, String>,
     ): Selection {
         if (previous == null) {
             return Selection.All("no previous state")
@@ -32,7 +32,7 @@ internal object ShotSelector {
         }
         val changed = (previous.fingerprint.keys + current.keys)
             .filter { previous.fingerprint[it] != current[it] }
-        changed.sorted().firstOrNull { !isAttributable(it, attributable) || !wasAttributable(it, previous) }?.let { key ->
+        changed.sorted().firstOrNull { !keepsAttribution(it, attributable, previous) }?.let { key ->
             return Selection.All("$key changed")
         }
         val changedNames = changed.map { File(it).name }.toSet()
@@ -42,11 +42,12 @@ internal object ShotSelector {
         return Selection.Skip(skip)
     }
 
-    private fun wasAttributable(key: String, previous: IncrementalState): Boolean =
-        key in previous.fingerprint && File(key).name in previous.attributableFileNames
-
-    private fun isAttributable(key: String, attributable: Set<String>): Boolean =
-        UNATTRIBUTABLE_PREFIXES.none(key::startsWith) &&
+    private fun keepsAttribution(key: String, attributable: Map<String, String>, previous: IncrementalState): Boolean {
+        val signatures = attributable[File(key).name]
+        return signatures != null &&
+            UNATTRIBUTABLE_PREFIXES.none(key::startsWith) &&
             key.endsWith(KOTLIN_EXTENSION) &&
-            File(key).name in attributable
+            key in previous.fingerprint &&
+            previous.attributableFiles[File(key).name] == signatures
+    }
 }

@@ -5,7 +5,7 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 public data class SourceFiles(
-    @SerialName("attributableFileNames") val attributableFileNames: List<String>,
+    @SerialName("attributableFiles") val attributableFiles: Map<String, String>,
 )
 
 @Serializable
@@ -13,5 +13,5 @@ public data class IncrementalState(
     @SerialName("config") val config: String,
     @SerialName("fingerprint") val fingerprint: Map<String, String>,
     @SerialName("componentFiles") val componentFiles: Map<String, List<String>>,
-    @SerialName("attributableFileNames") val attributableFileNames: List<String> = emptyList(),
+    @SerialName("attributableFiles") val attributableFiles: Map<String, String> = emptyMap(),
 )

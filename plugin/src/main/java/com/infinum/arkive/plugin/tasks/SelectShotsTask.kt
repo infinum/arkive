@@ -99,7 +99,7 @@ internal abstract class SelectShotsTask : DefaultTask() {
         val decision = ShotSelection.decide(
             stateFile = stateFile.get().asFile,
             current = IncrementalState(config.get(), fingerprint, emptyMap()),
-            attributable = ShotSelection.attributableFileNames(sourceFilesJson.get().asFile),
+            attributable = ShotSelection.attributableFiles(sourceFilesJson.get().asFile),
             forceFullReason = forceFullReason.get().takeIf { forceFull.get() },
             goldens = goldens(),
         )

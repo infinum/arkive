@@ -7,7 +7,12 @@ import com.google.devtools.ksp.symbol.KSAnnotation
 import com.google.devtools.ksp.symbol.KSDeclaration
 import com.google.devtools.ksp.symbol.KSFile
 import com.google.devtools.ksp.symbol.KSFunctionDeclaration
+import com.google.devtools.ksp.symbol.KSTypeArgument
+import com.google.devtools.ksp.symbol.KSTypeParameter
+import com.google.devtools.ksp.symbol.KSTypeReference
+import com.google.devtools.ksp.symbol.KSValueParameter
 import com.google.devtools.ksp.symbol.Modifier
+import com.google.devtools.ksp.symbol.Variance
 import com.google.devtools.ksp.symbol.Visibility
 import com.infinum.arkive.metadata.model.SourceFiles
 import com.infinum.arkive.metadata.toJson
@@ -21,7 +26,7 @@ internal class SourceFilesSpec(
     private val files: Sequence<KSFile>,
 ) : Spec {
     override fun write() {
-        val attributable = SourceFileClassifier.attributableFileNames(files.map { it.toFacts() }.toList())
+        val attributable = SourceFileClassifier.attributableFiles(files.map { it.toFacts() }.toList())
         codeGenerator.createNewFileByPath(
             dependencies = Dependencies.ALL_FILES,
             path = SOURCE_FILES_RESOURCES_PATH,
@@ -39,13 +44,56 @@ internal class SourceFilesSpec(
 
     private fun KSDeclaration.toFacts(): DeclarationFacts {
         val function = this as? KSFunctionDeclaration
+        val isPrivate = getVisibility() == Visibility.PRIVATE
+        val isComposable = function != null && function.hasAnnotation(COMPOSABLE)
         return DeclarationFacts(
-            isPrivate = getVisibility() == Visibility.PRIVATE,
-            isComposableFunction = function != null && function.hasAnnotation(COMPOSABLE),
+            isPrivate = isPrivate,
+            isComposableFunction = isComposable,
             isInline = function != null && Modifier.INLINE in function.modifiers,
             isReadOnlyComposable = function != null && function.hasAnnotation(READ_ONLY_COMPOSABLE),
+            signature = function?.takeIf { isComposable && !isPrivate }?.signature().orEmpty(),
         )
     }
+
+    private fun KSFunctionDeclaration.signature(): String = buildString {
+        if (typeParameters.isNotEmpty()) {
+            append(typeParameters.joinToString(",", "<", ">") { it.render() })
+        }
+        extensionReceiver?.let { append(it.render()).append('.') }
+        append(simpleName.asString())
+        append(parameters.joinToString(",", "(", ")") { it.render() })
+        annotations.firstOrNull { it.matches(DEPRECATED) }?.let { deprecated ->
+            append(deprecated.arguments.joinToString(",", "@Deprecated(", ")") { "${it.name?.asString()}=${it.value}" })
+        }
+    }
+
+    private fun KSTypeParameter.render(): String =
+        listOfNotNull(
+            "reified".takeIf { isReified },
+            variance.label.takeIf(String::isNotEmpty),
+            name.asString() + bounds.joinToString("&", ":") { it.render() },
+        ).joinToString(" ")
+
+    private fun KSValueParameter.render(): String =
+        "${if (isVararg) "vararg " else ""}${name?.asString()}:${type.render()}${if (hasDefault) "=" else ""}"
+
+    private fun KSTypeReference.render(): String {
+        val annotationText = annotations.joinToString("") { "@${it.shortName.asString()} " }
+        val type = resolve()
+        if (type.isError) {
+            return "$annotationText?$this"
+        }
+        val name = type.declaration.qualifiedName?.asString() ?: type.declaration.simpleName.asString()
+        val arguments = if (type.arguments.isEmpty()) "" else type.arguments.joinToString(",", "<", ">") { it.render() }
+        return "$annotationText$name$arguments${if (type.isMarkedNullable) "?" else ""}"
+    }
+
+    private fun KSTypeArgument.render(): String =
+        if (variance == Variance.STAR) {
+            "*"
+        } else {
+            listOfNotNull(variance.label.takeIf(String::isNotEmpty), type?.render()).joinToString(" ")
+        }
 
     private fun KSFunctionDeclaration.hasAnnotation(qualifiedName: String): Boolean =
         annotations.any { it.matches(qualifiedName) }
@@ -59,5 +107,6 @@ internal class SourceFilesSpec(
         private const val SOURCE_FILES_EXTENSION = "json"
         private const val COMPOSABLE = "androidx.compose.runtime.Composable"
         private const val READ_ONLY_COMPOSABLE = "androidx.compose.runtime.ReadOnlyComposable"
+        private const val DEPRECATED = "kotlin.Deprecated"
     }
 }

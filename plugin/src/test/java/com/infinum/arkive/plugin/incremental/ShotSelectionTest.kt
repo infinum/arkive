@@ -45,7 +45,7 @@ class ShotSelectionTest {
 
     private val current = IncrementalState("cfg", fingerprint, emptyMap())
 
-    private val pending = current.copy(attributableFileNames = listOf("Card.kt"))
+    private val pending = current.copy(attributableFiles = mapOf("Card.kt" to "s"))
 
     private val noGoldens = Goldens("NONE", emptyList())
 
@@ -53,7 +53,7 @@ class ShotSelectionTest {
         state: String?,
         forceFullReason: String? = null,
         goldens: Goldens = noGoldens,
-    ) = ShotSelection.decide(stateFile(state), current, setOf("Card.kt"), forceFullReason, goldens)
+    ) = ShotSelection.decide(stateFile(state), current, mapOf("Card.kt" to "s"), forceFullReason, goldens)
 
     @Test
     fun missingStateIsNoPreviousState() {
@@ -178,16 +178,16 @@ class ShotSelectionTest {
     @Test
     fun sourceFilesAreRead() {
         val file = temp.newFile("source_files.json").apply {
-            writeText(toJson(SourceFiles(listOf("Card.kt", "Screen.kt"))))
+            writeText(toJson(SourceFiles(mapOf("Card.kt" to "s1", "Screen.kt" to "s2"))))
         }
-        assertEquals(setOf("Card.kt", "Screen.kt"), ShotSelection.attributableFileNames(file))
+        assertEquals(mapOf("Card.kt" to "s1", "Screen.kt" to "s2"), ShotSelection.attributableFiles(file))
     }
 
     @Test
     fun missingOrCorruptSourceFilesAttributeNothing() {
         val corrupt = temp.newFile("corrupt.json").apply { writeText("[") }
-        assertEquals(emptySet<String>(), ShotSelection.attributableFileNames(temp.root.resolve("missing.json")))
-        assertEquals(emptySet<String>(), ShotSelection.attributableFileNames(corrupt))
+        assertEquals(emptyMap<String, String>(), ShotSelection.attributableFiles(temp.root.resolve("missing.json")))
+        assertEquals(emptyMap<String, String>(), ShotSelection.attributableFiles(corrupt))
     }
 
     @Test
