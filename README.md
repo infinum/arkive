@@ -500,12 +500,16 @@ showcase, which is already up to date.
 
 Because every task of every project waits for that hashing step, an edit saved during the
 build is either hashed and rendered, or seen as changed next time.
-Two cases stay outside that guarantee; after an edit to one of them during a build, delete
-`build/arkive/incremental/` and record again:
+Three cases stay outside that guarantee; after an edit to one of them during a build, force
+a full recording as shown above:
 
 - `buildSrc`, `build-logic` and included builds: they are separate builds whose tasks
   Arkive can't order (plugin builds even run before any task), so an edit saved there
   during the build can count as recorded;
+- build scripts, settings files, `gradle.properties` and version catalogs: Gradle reads
+  them before any task runs, so an edit saved after Gradle read it but before Arkive
+  hashed it is hashed in its new form while the build still uses the old one, and the next
+  run can keep snapshots rendered with the old configuration;
 - project dependencies a plugin adds lazily (`withDependencies`) or through dependency
   substitution, when they are not on the unit tests' classpath: they are not tracked.
 

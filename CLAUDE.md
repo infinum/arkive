@@ -563,6 +563,8 @@ Design decisions (the why):
   types call sites that never ran: in `val x = if (c) 0 else value(); Label(x)`, `value()`'s
   return type picks the `Label` overload, yet the tree has no group for `value()`. Bodies
   and default values are not: they only affect a call that ran, whose tree lists the file.
+  Context parameters are not in it either: KSP exposes them only from 2.3.13
+  (`contextParameters`), above the 2.3.11 API the processor compiles against.
 - **Selection** (`ShotSelector`): `All(reason)` when there is no previous state, the config
   key differs (`RecordingConfig`: variant, engine, device, testApplication,
   enableVariants, enablePreviewParameters, previewTheme(s), snapshotRetention, Arkive
@@ -648,9 +650,12 @@ Details the design relies on:
   a warning and leaves no `sources.json`.
 - Deliberate limits (README says the same): `buildSrc`/`build-logic`/included builds are
   separate builds whose tasks can't be ordered after the fingerprint (plugin builds even
-  run before any task), so an edit saved there mid-build can count as recorded; and
-  project dependencies a plugin adds lazily (`withDependencies`) or via substitution,
-  when they are not on the test runtime classpath, aren't seen by the declared walk.
+  run before any task), so an edit saved there mid-build can count as recorded; a build
+  script, settings file, `gradle.properties` or version catalog edited after Gradle
+  evaluated it and before the fingerprint ran is hashed in its new form while the build
+  runs on the old one, so it counts as recorded too; and project dependencies a plugin
+  adds lazily (`withDependencies`) or via substitution, when they are not on the test
+  runtime classpath, aren't seen by the declared walk.
 - `selectShots<Variant>` (`SelectShotsTask`, never up-to-date) depends on the fingerprint
   task, reads `sources.json` (missing or unreadable → `IOException` → deletes state and
   pending, selects `All`), adds the classpath key, decides (`ShotSelection.decide`),
