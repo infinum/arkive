@@ -468,8 +468,8 @@ It records everything when:
   `enableVariants`, `enablePreviewParameters`, `snapshotRetention` or the Arkive version;
 - a tracked file was added;
 - such a `.kt` file changed the shape of its composables: a new or removed function, or a
-  changed name, parameter or receiver (a call in another file may now pick a different
-  overload);
+  changed name, parameter, receiver or return type (a call in another file may now pick a
+  different overload);
 - any other tracked file changed or was removed, such as a theme file with
   `val Primary = Color(…)`, a resource, a build script, a file in another project or a
   library;

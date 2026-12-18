@@ -558,9 +558,11 @@ Design decisions (the why):
   name's signature hash (SHA-256; same-named files share one): the package plus every
   non-private function's name, extension receiver, type parameters, parameters (names,
   resolved types with type arguments, nullability and type annotations like
-  `@Composable`, vararg, whether it has a default) and `@Deprecated` arguments. Bodies,
-  default values and return types are not in it: they only affect callers of that
-  function, whose trees list the file.
+  `@Composable`, vararg, whether it has a default), resolved return type (inferred from
+  an expression body) and `@Deprecated` arguments. The return type is in it because it
+  types call sites that never ran: in `val x = if (c) 0 else value(); Label(x)`, `value()`'s
+  return type picks the `Label` overload, yet the tree has no group for `value()`. Bodies
+  and default values are not: they only affect a call that ran, whose tree lists the file.
 - **Selection** (`ShotSelector`): `All(reason)` when there is no previous state, the config
   key differs (`RecordingConfig`: variant, engine, device, testApplication,
   enableVariants, enablePreviewParameters, previewTheme(s), snapshotRetention, Arkive

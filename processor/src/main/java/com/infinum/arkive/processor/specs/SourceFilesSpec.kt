@@ -62,6 +62,7 @@ internal class SourceFilesSpec(
         extensionReceiver?.let { append(it.render()).append('.') }
         append(simpleName.asString())
         append(parameters.joinToString(",", "(", ")") { it.render() })
+        returnType?.let { append(':').append(it.render()) }
         annotations.firstOrNull { it.matches(DEPRECATED) }?.let { deprecated ->
             append(deprecated.arguments.joinToString(",", "@Deprecated(", ")") { "${it.name?.asString()}=${it.value}" })
         }
