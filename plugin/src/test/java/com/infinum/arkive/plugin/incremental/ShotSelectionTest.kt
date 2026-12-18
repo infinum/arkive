@@ -81,6 +81,13 @@ class ShotSelectionTest {
     }
 
     @Test
+    fun pendingCarriesTheTestRunThePreviousShowcaseWasBuiltFrom() {
+        val state = IncrementalState("cfg", fingerprint, mapOf("a" to listOf("Card.kt")), testRun = "run-1")
+
+        assertEquals("run-1", decide(state = toJson(state)).pending.testRun)
+    }
+
+    @Test
     fun forcedFullRunRecordsEverythingAndCarriesNothing() {
         val state = IncrementalState("cfg", fingerprint, mapOf("a" to listOf("Card.kt")))
         assertEquals(

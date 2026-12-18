@@ -16,6 +16,7 @@ import com.infinum.arkive.plugin.services.KSPMetaDataLoader
 import com.infinum.arkive.plugin.services.SnapshotsGrabberImpl
 import com.infinum.arkive.plugin.services.UiTreeGrabber
 import com.infinum.arkive.plugin.utils.ArkiveVersion
+import com.infinum.arkive.plugin.utils.StartTestRunAction
 import com.infinum.arkive.plugin.writers.ShowcaseWriterImpl
 import java.io.File
 import java.io.IOException
@@ -140,9 +141,11 @@ internal abstract class GenerateShowcaseTask : SourceTask() {
         // golden directory is legitimately empty. Regenerating from zero snapshots would
         // overwrite a perfectly good showcase with an empty one; keep the previous output.
         val previousOutput = outputDir.resolve(ARKIVE_SHOWCASE_FILE_NAME)
-        val uiTreeGrabber = UiTreeGrabber(buildDir.get().asFile.resolve(uiTreePath))
+        val uiTreeDir = buildDir.get().asFile.resolve(uiTreePath)
+        val uiTreeGrabber = UiTreeGrabber(uiTreeDir)
         val uiTrees = if (uiTreeEnabled) uiTreeGrabber.available() else emptyMap()
-        if (keepsPreviousOutput(grabbed.isEmpty(), previousOutput, currentIds, skipped, uiTrees.isNotEmpty())) {
+        val testRun = StartTestRunAction.read(uiTreeDir)
+        if (keepsPreviousOutput(grabbed.isEmpty(), previousOutput, currentIds, skipped, testRun)) {
             return
         }
         invalidateState()
@@ -186,7 +189,7 @@ internal abstract class GenerateShowcaseTask : SourceTask() {
         ShowcaseMerger.pruneUnreferenced(outputDir, merged.items)
 
         logger.warn("Showcase written to ${previousOutput.absolutePath}")
-        promoteState(merged, keptIds, reshotItems, outputDir)
+        promoteState(merged, keptIds, reshotItems, outputDir, testRun)
     }
 
     private fun keepsPreviousOutput(
@@ -194,14 +197,14 @@ internal abstract class GenerateShowcaseTask : SourceTask() {
         previousOutput: File,
         currentIds: List<String>,
         skipped: Set<String>,
-        treesRecorded: Boolean,
+        testRun: String?,
     ): Boolean {
         val keep = ShowcaseMerger.shouldKeepPreviousOutput(
             grabbedEmpty = grabbedEmpty,
             previousExists = previousOutput.exists(),
             currentIds = currentIds,
             skipped = skipped,
-            treesRecorded = treesRecorded,
+            testRanAgain = testRun == null || testRun != readState(pendingFile.orNull?.asFile)?.testRun,
         )
         if (keep) {
             logger.warn(
@@ -238,13 +241,20 @@ internal abstract class GenerateShowcaseTask : SourceTask() {
         return ShowcaseMerger.intactItems(showcase.parentFile, items)
     }
 
-    private fun promoteState(merged: MergeResult, keptIds: Set<String>, reshotItems: List<ShowcaseItem>, outputDir: File) {
+    private fun promoteState(
+        merged: MergeResult,
+        keptIds: Set<String>,
+        reshotItems: List<ShowcaseItem>,
+        outputDir: File,
+        testRun: String?,
+    ) {
         val state = stateFile.orNull?.asFile ?: return
         val promoted = ShowcaseMerger.promotedState(
             pending = readState(pendingFile.orNull?.asFile),
             merge = merged,
             keptIds = keptIds,
             freshFiles = componentFiles(reshotItems) { path -> treeFiles(outputDir.resolve(path)) },
+            testRun = testRun,
         )
         if (promoted != null) {
             state.parentFile.mkdirs()

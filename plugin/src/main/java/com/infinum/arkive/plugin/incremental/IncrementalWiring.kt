@@ -7,8 +7,8 @@ import com.infinum.arkive.plugin.tasks.GenerateShowcaseTask
 import com.infinum.arkive.plugin.tasks.SelectShotsTask
 import com.infinum.arkive.plugin.uitree.UiTreeWiring
 import com.infinum.arkive.plugin.utils.ArkiveVersion
-import com.infinum.arkive.plugin.utils.ClearDirectoryAction
 import com.infinum.arkive.plugin.utils.SkipListArgumentProvider
+import com.infinum.arkive.plugin.utils.StartTestRunAction
 import com.infinum.arkive.plugin.utils.capFirst
 import java.io.File
 import java.util.concurrent.Callable
@@ -121,7 +121,7 @@ internal object IncrementalWiring {
             val selectTask = project.tasks.findByName(selectTaskName(variant)) as? SelectShotsTask
             val testTask = project.tasks.findByName(adapter.unitTestTaskName(variant)) as? Test
             if (selectTask != null) {
-                testTask?.doFirst(ClearDirectoryAction(uiTreeDirectory(project, variant)))
+                testTask?.doFirst(StartTestRunAction(uiTreeDirectory(project, variant)))
             }
             when {
                 selectTask == null -> Unit

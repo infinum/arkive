@@ -86,7 +86,14 @@ internal object ShotSelection {
         val carried = (selection as? Selection.Skip)
             ?.let { skip -> previous.getOrNull()?.componentFiles.orEmpty().filterKeys { it in skip.ids } }
             .orEmpty()
-        return Decision(selection, current.copy(componentFiles = carried, attributableFiles = attributable.toSortedMap()))
+        return Decision(
+            selection,
+            current.copy(
+                componentFiles = carried,
+                attributableFiles = attributable.toSortedMap(),
+                testRun = previous.getOrNull()?.testRun,
+            ),
+        )
     }
 
     fun keepRecordedGoldens(selection: Selection, goldens: Goldens): Selection {

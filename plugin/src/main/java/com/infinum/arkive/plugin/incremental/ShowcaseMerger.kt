@@ -38,10 +38,10 @@ internal object ShowcaseMerger {
         previousExists: Boolean,
         currentIds: List<String>,
         skipped: Set<String>,
-        treesRecorded: Boolean,
+        testRanAgain: Boolean,
     ): Boolean =
         grabbedEmpty && previousExists &&
-            !(skipped.isNotEmpty() && (skipped.containsAll(currentIds) || !treesRecorded))
+            !(skipped.isNotEmpty() && (skipped.containsAll(currentIds) || testRanAgain))
 
     fun keptIds(result: MergeResult, skipped: Set<String>): Set<String> =
         result.items
@@ -54,6 +54,7 @@ internal object ShowcaseMerger {
         merge: MergeResult,
         keptIds: Set<String>,
         freshFiles: Map<String, List<String>>,
+        testRun: String?,
     ): IncrementalState? {
         if (pending == null || merge.missingSkipped.isNotEmpty()) {
             return null
@@ -62,7 +63,7 @@ internal object ShowcaseMerger {
         val componentFiles = (freshFiles.filterKeys { it !in keptIds } + keptFiles)
             .filterValues { it.isNotEmpty() }
             .toSortedMap()
-        return pending.copy(componentFiles = componentFiles)
+        return pending.copy(componentFiles = componentFiles, testRun = testRun)
     }
 
     fun intactItems(showcaseDir: File, items: List<ShowcaseItem>): List<ShowcaseItem> =

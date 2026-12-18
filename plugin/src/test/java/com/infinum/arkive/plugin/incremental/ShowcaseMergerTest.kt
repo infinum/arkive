@@ -220,10 +220,14 @@ class ShowcaseMergerTest {
             merge = merge,
             keptIds = setOf("a"),
             freshFiles = mapOf("b" to listOf("Card.kt", "Row.kt")),
+            testRun = "run-2",
         )
 
         assertEquals(
-            pending.copy(componentFiles = mapOf("a" to listOf("Avatar.kt"), "b" to listOf("Card.kt", "Row.kt"))),
+            pending.copy(
+                componentFiles = mapOf("a" to listOf("Avatar.kt"), "b" to listOf("Card.kt", "Row.kt")),
+                testRun = "run-2",
+            ),
             promoted,
         )
     }
@@ -239,6 +243,7 @@ class ShowcaseMergerTest {
                 merge = merge,
                 keptIds = emptySet(),
                 freshFiles = mapOf("a" to listOf("Card.kt")),
+                testRun = "run-2",
             ),
         )
     }
@@ -253,35 +258,38 @@ class ShowcaseMergerTest {
                 merge = merge,
                 keptIds = emptySet(),
                 freshFiles = mapOf("a" to listOf("Card.kt")),
+                testRun = "run-2",
             ),
         )
     }
 
     @Test
     fun withoutSkipListAnEmptyGrabKeepsAnExistingShowcase() {
-        listOf(true, false).forEach { trees ->
-            assertTrue(ShowcaseMerger.shouldKeepPreviousOutput(true, true, listOf("a"), emptySet(), trees))
-            assertTrue(ShowcaseMerger.shouldKeepPreviousOutput(true, true, emptyList(), emptySet(), trees))
-            assertFalse(ShowcaseMerger.shouldKeepPreviousOutput(true, false, listOf("a"), emptySet(), trees))
-            assertFalse(ShowcaseMerger.shouldKeepPreviousOutput(false, true, listOf("a"), emptySet(), trees))
+        listOf(true, false).forEach { ranAgain ->
+            assertTrue(ShowcaseMerger.shouldKeepPreviousOutput(true, true, listOf("a"), emptySet(), ranAgain))
+            assertTrue(ShowcaseMerger.shouldKeepPreviousOutput(true, true, emptyList(), emptySet(), ranAgain))
+            assertFalse(ShowcaseMerger.shouldKeepPreviousOutput(true, false, listOf("a"), emptySet(), ranAgain))
+            assertFalse(ShowcaseMerger.shouldKeepPreviousOutput(false, true, listOf("a"), emptySet(), ranAgain))
         }
     }
 
     @Test
-    fun anEmptyGrabWithTreesKeepsTheShowcaseWhenSomeCurrentIdWasNotSkipped() {
-        assertTrue(ShowcaseMerger.shouldKeepPreviousOutput(true, true, listOf("a", "b"), setOf("a", "removed"), true))
+    fun anEmptyGrabKeepsTheShowcaseWhenTheTestDidNotRunAgain() {
+        assertTrue(ShowcaseMerger.shouldKeepPreviousOutput(true, true, listOf("a", "b"), setOf("a", "removed"), false))
     }
 
     @Test
-    fun anEmptyGrabWithoutTreesMergesSoFailedReShotsAreDropped() {
-        assertFalse(ShowcaseMerger.shouldKeepPreviousOutput(true, true, listOf("a", "b"), setOf("a"), false))
+    fun anEmptyGrabMergesWhenTheTestRanAgainSoFailedReShotsAreDropped() {
+        assertFalse(ShowcaseMerger.shouldKeepPreviousOutput(true, true, listOf("a", "b"), setOf("a"), true))
     }
 
     @Test
     fun anEmptyGrabMergesWhenEveryCurrentIdWasSkipped() {
-        listOf(true, false).forEach { trees ->
-            assertFalse(ShowcaseMerger.shouldKeepPreviousOutput(true, true, listOf("a", "b"), setOf("a", "b", "removed"), trees))
-            assertFalse(ShowcaseMerger.shouldKeepPreviousOutput(true, true, emptyList(), setOf("removed"), trees))
+        listOf(true, false).forEach { ranAgain ->
+            assertFalse(
+                ShowcaseMerger.shouldKeepPreviousOutput(true, true, listOf("a", "b"), setOf("a", "b", "removed"), ranAgain),
+            )
+            assertFalse(ShowcaseMerger.shouldKeepPreviousOutput(true, true, emptyList(), setOf("removed"), ranAgain))
         }
     }
 

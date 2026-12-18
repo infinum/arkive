@@ -61,7 +61,7 @@ theirs to move independently.
   (`ShowcaseJsonCompatibilityTest`, `IncrementalJsonTest`), plugin
   (`ShowcaseGeneratorImplTest`, `UiTreeGrabberTest`, `InputFingerprintTest`,
   `ShotSelectorTest`, `ShotSelectionTest`, `ShowcaseMergerTest`, `ProjectTreesTest`,
-  `IncrementalWiringTest`, `ClearDirectoryActionTest`)
+  `IncrementalWiringTest`, `StartTestRunActionTest`)
 - Full sample pipeline (records every preview — hundreds of snapshots with variants on —
   and builds the site):
   `cd samples && ./gradlew generateWebShowcase` → output at
@@ -664,17 +664,21 @@ Details the design relies on:
   `-Darkive.selection.skip=<path>` through `SkipListArgumentProvider`. The skip file's
   CONTENT is a test-task input (`PathSensitivity.NONE`), so a changed selection re-runs
   the test even with no code change. It also clears `build/arkive/uitree/<variant>/` in a
-  `doFirst` (`ClearDirectoryAction`, which fails the test task when it can't), so a
+  `doFirst` (`StartTestRunAction`, which fails the test task when it can't) and stamps it
+  with a new random id (`test-run.txt`), so a
   crashed re-shot can't pair with a stale tree.
   The clear runs only when the test task executes, not when it is UP-TO-DATE.
 - `GenerateShowcaseTask` is not build-cacheable (no load, no store) while `pending.json`
   exists: a FROM-CACHE result would skip state promotion. With a skip list, the early
   return that keeps the previous showcase on an empty grab (`shouldKeepPreviousOutput`)
-  applies only when not every current id is skipped AND the UI-tree dir holds trees. All
-  skipped → merge, so removed ids still drop. No trees → the test ran (its `doFirst`
-  cleared the dir) and recorded nothing, e.g. every re-shot preview now throws → merge,
-  so those drop instead of keeping their old images. Trees but no goldens → the test was
-  UP-TO-DATE and NONE consumed the goldens earlier (trees are never consumed) → keep.
+  applies only when not every current id is skipped AND the test did not run since the
+  showcase was built: the UI-tree dir's `test-run.txt` stamp equals the `testRun` the
+  state recorded at promotion (`pending.json` carries it from `state.json`). All skipped →
+  merge, so removed ids still drop. A new or missing stamp → the test ran and recorded
+  nothing, e.g. every re-shot preview now throws → merge, so those drop instead of keeping
+  their old images. The same stamp → the test was UP-TO-DATE and NONE consumed the goldens
+  earlier → keep. Counting trees instead was wrong: a re-shot component whose tree walk
+  failed writes none, so an UP-TO-DATE rerun after it looked like a failed recording.
   Kept items' images and trees live only in the showcase output: the grabber copies only
   re-shot items' images (`ShowcaseMerger.referencedPaths`), `copyReferenced` only their
   trees, `pruneUnreferenced` deletes files no item references.
@@ -684,7 +688,7 @@ Details the design relies on:
 - Code: plugin `incremental/` (`InputFingerprint`, `BuildLogic`, `ProjectTrees`,
   `ShotSelector`, `ShotSelection`, `ShowcaseMerger`, `IncrementalWiring`),
   `tasks/FingerprintSourcesTask`, `tasks/SelectShotsTask`, `tasks/GenerateShowcaseTask`,
-  `utils/ClearDirectoryAction`, `utils/SkipListArgumentProvider`,
+  `utils/StartTestRunAction`, `utils/SkipListArgumentProvider`,
   `ConsumerAdapter.testRuntimeClasspathName`; processor `shared/SourceFileClassifier`,
   `specs/SourceFilesSpec`; composeUtils `ArkiveShotSelection` (read by the generated
   shooter), `uitree/ComposableAttribution` (`appFiles`, `definitionFiles`),
