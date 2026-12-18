@@ -172,13 +172,20 @@ See [`sampleCmp`](sampleCmp) for a complete working module.
 Generate and view:
 
 ```
-./gradlew generateWebShowcase
+./gradlew generateWebShowcase serveWebShowcase
 ```
 
-Then in Android Studio, right-click `build/generated/arkive/showcase/index.html` →
-**Open In → Browser**. (The IDE serves it over its built-in web server; double-clicking
-the file in Finder/Explorer won't work — the catalogue fetches its data, which `file://`
-blocks. Any static file server works too.)
+`serveWebShowcase` serves the catalogue on this machine only and prints its address
+(`Arkive showcase: http://localhost:8090/`). Open that in a browser. The task keeps
+running until you stop it with Ctrl+C (or the stop button in Android Studio). It serves
+whatever `generateWebShowcase` last built and never regenerates, so `./gradlew
+serveWebShowcase` on its own reopens the last catalogue instantly. Pass `--port 9000` to
+use another port.
+
+Double-clicking `index.html` in Finder/Explorer won't work: the catalogue fetches its
+data, which `file://` blocks. Without a terminal, right-click
+`build/generated/arkive/showcase/index.html` in Android Studio → **Open In → Browser**
+(the IDE serves it over its built-in web server).
 
 ## Configuration
 

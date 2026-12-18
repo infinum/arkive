@@ -204,13 +204,17 @@ Recording every preview takes minutes on a real app — warn the user before run
    is a preview that crashed during recording and was dropped. Report them; don't let
    them pass silently. (The test-side `Arkive: skipping component` line with the crash
    message is test-JVM stdout — it only appears when running with `--info`.)
-3. Serve it **in the background** so the session isn't blocked:
-   `cd build/generated/arkive/showcase && python3 -m http.server 8090` — **`file://`
-   does not work** (the JSON is fetched).
+3. Serve it **in the background** so the session isn't blocked: `./gradlew serveWebShowcase`
+   from the project root. It blocks until stopped, so wait for the
+   `Arkive showcase: http://localhost:8090/` line before going on. It serves the last
+   build and never regenerates. **`file://` does not work** (the JSON is fetched).
+   If Gradle says the task isn't found, the installed Arkive predates it: serve with
+   `cd build/generated/arkive/showcase && python3 -m http.server 8090` instead.
 4. **Open it for the user** — don't just print the URL: `open http://localhost:8090`
    (macOS) / `xdg-open http://localhost:8090` (Linux) / `start` (Windows). Setup ends
    with the catalogue on the user's screen, and tell them the server keeps running so
-   they can keep browsing (and how to stop it).
+   they can keep browsing, and how to stop it (stop the background command, or Ctrl+C
+   when they run `./gradlew serveWebShowcase` themselves).
 5. Tell the user the no-server way to view it later: in Android Studio, right-click
    `build/generated/arkive/showcase/index.html` → **Open In → Browser** (the IDE's
    built-in web server serves it — double-clicking the file in Finder won't work).
@@ -234,7 +238,9 @@ Recording every preview takes minutes on a real app — warn the user before run
 | Showcase has no components | Previews are `private` (Step 6), or annotations are in a source set the debug variant doesn't compile |
 | Change to arkive version "didn't take" | Stale Gradle module cache — re-sync with `--refresh-dependencies` once |
 | A component is missing from the catalogue | It crashed during recording — the build log has an `Arkive: no snapshot recorded for component` warning; re-run with `--info` for the test-side crash message, then fix the preview |
-| Blank page when opening the showcase | Opened via `file://` — serve over HTTP |
+| Blank page when opening the showcase | Opened via `file://` — serve it with `./gradlew serveWebShowcase` |
+| `serveWebShowcase`: "No Arkive showcase at …" | Nothing generated yet — run `./gradlew generateWebShowcase serveWebShowcase` |
+| `serveWebShowcase`: "Port 8090 is already in use" | Another server (often an earlier `serveWebShowcase`) holds it — stop that one, or pass `--port 9000` |
 
 ## Red flags — STOP
 

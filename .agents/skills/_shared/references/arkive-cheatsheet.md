@@ -38,6 +38,7 @@ arkive {
 | `generateShowcase<Variant>` | Records all snapshots (via the engine's record task — `recordRoborazzi<Variant>` / `recordPaparazzi<Variant>`), builds the module's showcase JSON + images |
 | `verifyShowcase<Variant>` | Verifies Arkive snapshots against retained goldens; fails the build with an aggregate report. Requires arkive **0.0.3+** and `snapshotRetention` BASE/ALL |
 | `generateWebShowcase` | Root aggregate: collects every module's showcase and the web template into `<root>/build/generated/arkive/showcase/` |
+| `serveWebShowcase` | Root: serves `<root>/build/generated/arkive/showcase/` at `http://localhost:8090/` until stopped (`--port` to change). Serves the last build, never regenerates — `generateWebShowcase serveWebShowcase` does both |
 
 Recording runs on **debug** variants (the KSP processors are wired to `kspDebug` /
 `kspTestDebug`). Recording is module-wide — one run re-records every component in the
@@ -119,7 +120,7 @@ dependency and is collected regardless of Kotlin version.
 | Module showcase JSON | `<module>/build/generated/arkive/showcase/arkive-showcase.json` |
 | Module snapshot images | `<module>/build/generated/arkive/showcase/images/` |
 | Module UI trees | `<module>/build/generated/arkive/showcase/uitree/<shotId>.json` (one per snapshot — see "UI trees") |
-| Aggregated site | `<root>/build/generated/arkive/showcase/` (serve with `python3 -m http.server`; `file://` fails — the JSON is fetched) |
+| Aggregated site | `<root>/build/generated/arkive/showcase/` (serve with `./gradlew serveWebShowcase`; `file://` fails — the JSON is fetched) |
 | Golden directory | `<module>/src/test/snapshots/images/` (only files prefixed `com.infinum.arkive_` belong to Arkive) |
 | Verify failure deltas | Roborazzi: `<module>/build/outputs/roborazzi/*_compare.png`; Paparazzi: `<module>/build/paparazzi/failures/<variant>/` |
 

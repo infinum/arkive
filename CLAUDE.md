@@ -58,12 +58,12 @@ theirs to move independently.
   core (JSON, pruning, assembly, attribution, semantics mapping, interop, session),
   processor (`ComposeRunnerSpecTest`, `ModulePackagesTest`), testprocessor (`ViewHostTest`),
   metadata (`ShowcaseJsonCompatibilityTest`), plugin (`ShowcaseGeneratorImplTest`,
-  `UiTreeGrabberTest`)
+  `UiTreeGrabberTest`, `ShowcaseServerTest`, `ServeWebShowcaseTaskTest`)
 - Full sample pipeline (records every preview — hundreds of snapshots with variants on —
   and builds the site):
   `cd samples && ./gradlew generateWebShowcase` → output at
-  `samples/build/generated/arkive/showcase/` (serve it with `python3 -m http.server`;
-  the JSON is fetched, so `file://` won't work)
+  `samples/build/generated/arkive/showcase/` (serve it with `./gradlew serveWebShowcase`
+  from `samples/`, which blocks until Ctrl+C; the JSON is fetched, so `file://` won't work)
 - Per-variant module task (in samples/): `./gradlew :sample:generateShowcaseUatDebug`
 - KMP sample (single variant "androidMain", in samples/):
   `./gradlew :sampleCmp:generateShowcaseAndroidMain`, verify via
@@ -345,7 +345,11 @@ Modules and how they compose at a consumer's build time:
   debug build types, KMP `androidMain` (depends on the engine's verify task, scopes the
   test run to Arkive's generated test class via a `taskGraph.whenReady` filter, and fails
   fast when retention is NONE or when combined with check/build/test/record), and root
-  `generateWebShowcase`. Applying the
+  `generateWebShowcase` plus `serveWebShowcase` (`ShowcaseServer`, the JDK's
+  `com.sun.net.httpserver` on 127.0.0.1 — `SimpleFileServer` needs JDK 18; blocks until
+  the build is cancelled, which interrupts the action and frees the port;
+  `mustRunAfter` generateWebShowcase, never `dependsOn`; registered on both root paths).
+  Applying the
   plugin to the consumer's **root** project registers the aggregate task eagerly —
   required under `org.gradle.configureondemand`, where task-name resolution happens before
   `projectsEvaluated` callbacks fire.
