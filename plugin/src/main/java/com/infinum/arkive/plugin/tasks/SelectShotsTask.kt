@@ -43,6 +43,9 @@ internal abstract class SelectShotsTask : DefaultTask() {
     abstract val goldenDir: DirectoryProperty
 
     @get:Internal
+    abstract val showcaseDir: DirectoryProperty
+
+    @get:Internal
     abstract val sourcesFile: RegularFileProperty
 
     @get:Classpath
@@ -109,12 +112,13 @@ internal abstract class SelectShotsTask : DefaultTask() {
 
     private fun goldens(): Goldens {
         val retention = snapshotRetention.get()
-        val fileNames = if (retention == ShotSelection.NO_RETENTION) {
-            emptyList()
-        } else {
-            goldenDir.get().asFile.walkTopDown().filter { it.isFile }.map { it.name }.toList()
+        if (retention == ShotSelection.NO_RETENTION) {
+            return Goldens(retention, emptyList())
         }
-        return Goldens(retention, fileNames)
+        val files = goldenDir.get().asFile.walkTopDown().filter { it.isFile }.toList()
+        val showcase = showcaseDir.get().asFile
+        val items = ShotSelection.showcaseItems(showcase.resolve(GenerateShowcaseTask.ARKIVE_SHOWCASE_FILE_NAME))
+        return Goldens(retention, files.map { it.name }, ShotSelection.idsWithChangedGoldens(files, showcase, items))
     }
 
     companion object {

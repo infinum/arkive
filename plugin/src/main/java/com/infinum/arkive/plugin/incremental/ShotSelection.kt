@@ -2,10 +2,13 @@ package com.infinum.arkive.plugin.incremental
 
 import com.infinum.arkive.metadata.SnapshotNames
 import com.infinum.arkive.metadata.fromJson
+import com.infinum.arkive.metadata.model.ArkiveModule
 import com.infinum.arkive.metadata.model.IncrementalState
+import com.infinum.arkive.metadata.model.ShowcaseItem
 import com.infinum.arkive.metadata.model.SourceFiles
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
 
 internal data class RecordingConfig(
     val variant: String,
@@ -37,6 +40,7 @@ internal data class RecordingConfig(
 internal data class Goldens(
     val retention: String,
     val fileNames: Collection<String>,
+    val changedIds: Set<String> = emptySet(),
 )
 
 internal data class Decision(
@@ -103,10 +107,29 @@ internal object ShotSelection {
         val fileNames = goldens.fileNames.mapTo(HashSet()) { it.lowercase() }
         return Selection.Skip(
             selection.ids.filterTo(sortedSetOf()) { id ->
-                BASE_GOLDEN_PREFIXES.any { prefix -> "$prefix${id.lowercase()}$PNG_EXTENSION" in fileNames }
+                id !in goldens.changedIds &&
+                    BASE_GOLDEN_PREFIXES.any { prefix -> "$prefix${id.lowercase()}$PNG_EXTENSION" in fileNames }
             },
         )
     }
+
+    fun idsWithChangedGoldens(goldenFiles: Collection<File>, showcaseDir: File, items: List<ShowcaseItem>): Set<String> {
+        val goldensByName = goldenFiles.associateBy { it.name.lowercase() }
+        return items
+            .filter { item ->
+                (listOf(item.snapshotPath) + item.variants.map { it.snapshotPath }).any { path ->
+                    val golden = goldensByName[File(path).name.lowercase()]
+                    golden != null && !sameContent(golden, showcaseDir.resolve(path))
+                }
+            }
+            .mapTo(sortedSetOf()) { it.component.id }
+    }
+
+    fun showcaseItems(showcaseFile: File): List<ShowcaseItem> =
+        runCatching { fromJson<ArkiveModule>(showcaseFile.readText()).items }.getOrDefault(emptyList())
+
+    private fun sameContent(golden: File, image: File): Boolean =
+        image.isFile && Files.mismatch(golden.toPath(), image.toPath()) == -1L
 
     private fun readState(stateFile: File): Result<IncrementalState?> =
         if (stateFile.exists()) {

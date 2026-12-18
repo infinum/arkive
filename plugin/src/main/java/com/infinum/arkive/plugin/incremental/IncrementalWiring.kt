@@ -80,6 +80,7 @@ internal object IncrementalWiring {
             task.config.set(project.provider { recordingConfig(extension, variant, engineName.get()).key() })
             task.snapshotRetention.set(extension.snapshotRetention.map { it.name })
             task.goldenDir.set(project.layout.projectDirectory.dir(adapter.snapshotsPath()))
+            task.showcaseDir.set(buildDirectory.dir(GenerateShowcaseTask.FD_GENERATED))
             task.sourcesFile.set(fingerprintTask.flatMap { it.sourcesFile })
             task.testClasspath.from(Callable { testClasspathOutsideBuildDir(project, testTaskName) })
             task.sourceFilesJson.set(buildDirectory.dir(adapter.kspResourcesPath(variant)).map { it.file(SOURCE_FILES) })

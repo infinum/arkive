@@ -1,6 +1,10 @@
 package com.infinum.arkive.plugin.incremental
 
+import com.infinum.arkive.metadata.model.ArkiveModule
+import com.infinum.arkive.metadata.model.Component
+import com.infinum.arkive.metadata.model.ComponentVariant
 import com.infinum.arkive.metadata.model.IncrementalState
+import com.infinum.arkive.metadata.model.ShowcaseItem
 import com.infinum.arkive.metadata.model.SourceFiles
 import com.infinum.arkive.metadata.toJson
 import java.io.File
@@ -153,6 +157,102 @@ class ShotSelectionTest {
         )
 
         assertEquals(Selection.Skip(emptySet()), ShotSelection.keepRecordedGoldens(skip, goldens))
+    }
+
+    @Test
+    fun aComponentWhoseGoldenChangedIsReShot() {
+        val skip = Selection.Skip(setOf("a", "b"))
+        val goldens = Goldens(
+            "BASE",
+            listOf("com.infinum.arkive_ArkiveSnapshotTestGenerator_a.png", "com.infinum.arkive_ArkiveSnapshotTestGenerator_b.png"),
+            changedIds = setOf("a"),
+        )
+        assertEquals(Selection.Skip(setOf("b")), ShotSelection.keepRecordedGoldens(skip, goldens))
+    }
+
+    private val goldenDir by lazy { temp.newFolder("goldens") }
+
+    private val showcaseDir by lazy { temp.newFolder("showcase") }
+
+    private fun shown(id: String, variants: List<String> = emptyList()) =
+        ShowcaseItem(
+            Component(id, id, id, "com.app", "File.kt", "", emptyList(), emptyList()),
+            "images/com.infinum.arkive_ArkiveSnapshotTestGenerator_$id.png",
+            variants.map { ComponentVariant("density", it, "images/com.infinum.arkive_ArkiveSnapshotTestGenerator_${id}_density_$it.png") },
+        )
+
+    private fun image(item: ShowcaseItem, path: String = item.snapshotPath, content: String = "png"): File =
+        showcaseDir.resolve(path).apply {
+            parentFile.mkdirs()
+            writeText(content)
+        }
+
+    private fun golden(name: String, content: String = "png"): File =
+        goldenDir.resolve(name).apply { writeText(content) }
+
+    @Test
+    fun goldensIdenticalToTheShowcaseChangeNothing() {
+        val a = shown("a").also { image(it) }
+        val goldens = listOf(golden(File(a.snapshotPath).name))
+        assertEquals(emptySet<String>(), ShotSelection.idsWithChangedGoldens(goldens, showcaseDir, listOf(a)))
+    }
+
+    @Test
+    fun aGoldenThatDiffersFromTheShowcaseMarksItsComponent() {
+        val a = shown("a").also { image(it) }
+        val b = shown("b").also { image(it) }
+        val goldens = listOf(golden(File(a.snapshotPath).name, "edited"), golden(File(b.snapshotPath).name))
+        assertEquals(setOf("a"), ShotSelection.idsWithChangedGoldens(goldens, showcaseDir, listOf(a, b)))
+    }
+
+    @Test
+    fun aVariantGoldenThatDiffersMarksItsComponent() {
+        val a = shown("a", variants = listOf("xxhdpi"))
+        image(a)
+        image(a, a.variants.single().snapshotPath)
+        val goldens = listOf(
+            golden(File(a.snapshotPath).name),
+            golden(File(a.variants.single().snapshotPath).name, "edited"),
+        )
+        assertEquals(setOf("a"), ShotSelection.idsWithChangedGoldens(goldens, showcaseDir, listOf(a)))
+    }
+
+    @Test
+    fun aGoldenWithoutItsShowcaseImageMarksItsComponent() {
+        val a = shown("a")
+        assertEquals(
+            setOf("a"),
+            ShotSelection.idsWithChangedGoldens(listOf(golden(File(a.snapshotPath).name)), showcaseDir, listOf(a)),
+        )
+    }
+
+    @Test
+    fun goldensAreMatchedToShowcaseImagesInAnyCase() {
+        val a = shown("a").also { image(it) }
+        val goldens = listOf(golden(File(a.snapshotPath).name.lowercase(), "edited"))
+        assertEquals(setOf("a"), ShotSelection.idsWithChangedGoldens(goldens, showcaseDir, listOf(a)))
+    }
+
+    @Test
+    fun missingGoldensAndGoldensOfNoShownComponentAreNotChanges() {
+        val a = shown("a", variants = listOf("xxhdpi")).also { image(it) }
+        val goldens = listOf(golden(File(a.snapshotPath).name), golden("com.infinum.arkive_ArkiveSnapshotTestGenerator_z.png"))
+        assertEquals(emptySet<String>(), ShotSelection.idsWithChangedGoldens(goldens, showcaseDir, listOf(a)))
+    }
+
+    @Test
+    fun showcaseItemsAreRead() {
+        val file = temp.root.resolve("arkive-showcase.json")
+        file.writeText(toJson(ArkiveModule("sample", listOf(shown("a")))))
+        assertEquals(listOf("a"), ShotSelection.showcaseItems(file).map { it.component.id })
+    }
+
+    @Test
+    fun aMissingOrCorruptShowcaseHasNoItems() {
+        val file = temp.root.resolve("arkive-showcase.json")
+        assertEquals(emptyList<ShowcaseItem>(), ShotSelection.showcaseItems(file))
+        file.writeText("{")
+        assertEquals(emptyList<ShowcaseItem>(), ShotSelection.showcaseItems(file))
     }
 
     @Test

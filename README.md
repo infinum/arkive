@@ -469,18 +469,21 @@ It records everything when:
 - a tracked file was added;
 - such a `.kt` file changed the shape of its composables: a new or removed function, or a
   changed name, parameter, receiver or return type (a call in another file may now pick a
-  different overload);
+  different overload). Context parameters are not compared yet: after changing one, force
+  a full recording (below);
 - any other tracked file changed or was removed, such as a theme file with
   `val Primary = Color(…)`, a resource, a build script, a file in another project or a
   library;
-- `check`, `build` or `test` run in the same invocation;
+- `check`, `build` or `test` of the recording module run in the same invocation;
 - more than one variant of the module is recorded in the same invocation;
 - `uiTree` is off (it warns).
 
 With `snapshotRetention` `BASE` or `ALL`, a component whose base golden is missing from the
 golden directory is always recorded, so `verifyShowcase<Variant>` has every base golden it
-needs. Variant goldens are not checked: if you delete one under `ALL`, force a full
-recording (below) to restore it.
+needs. So is a component whose golden differs from its image in the previous showcase, for
+example after a standalone `record…` run of an edit you later reverted. Missing variant
+goldens are not checked: if you delete one under `ALL`, force a full recording (below) to
+restore it.
 
 Each run logs what it decided, e.g.
 `Arkive: incremental recording — 31 component(s) kept, re-recording the rest`.

@@ -636,9 +636,16 @@ Design decisions (the why):
   `com.infinum.arkive_arkivesnapshottestgenerator_<id>.png` (Roborazzi) or
   `…_testallcomposablefunctions_<id>.png` (Paparazzi's base method). A suffix match let
   `com.lib_com.app-card`'s golden stand in for `com.app-card`. So switching from `NONE` or
-  deleting base goldens can't leave `verifyShowcase` without them. Variant goldens are not
-  checked: under `ALL`, a deleted variant golden fails `verifyShowcase` until a forced
-  full recording (README) restores it — a failure, never a stale render.
+  deleting base goldens can't leave `verifyShowcase` without them. It also drops every id
+  in `Goldens.changedIds` (`ShotSelection.idsWithChangedGoldens`): one whose base or
+  variant golden on disk differs byte for byte from the image of the same name in the
+  previous showcase (`selectShots` reads `arkive-showcase.json`; a missing image counts
+  as different — the grabber copies goldens unchanged, so a kept id's pair is identical).
+  A standalone record task leaves such a golden, e.g. of an edit reverted since: the id's
+  source matches the state, so it was kept, and `verifyShowcase` failed on it. Missing
+  variant goldens are not checked: under `ALL`, a deleted variant golden fails
+  `verifyShowcase` until a forced full recording (README) restores it — a failure, never
+  a stale render.
 - **Skip list, not shoot list.** Ids not on it (new previews, components without trees,
   `@ArkiveView`s) are always shot. Skip ids, state keys and showcase `component.id` are
   the same string (`ComposeHolder.functionId`).
@@ -651,7 +658,8 @@ Design decisions (the why):
   `if`) left no trace of its own file. If walking the raw groups fails the tree lists no
   files, so the component is never skipped.
 - **Record only.** The skip list reaches the test JVM only when `generateShowcase<Variant>`
-  is in the task graph; `check`/`build`/`test` in the same invocation force `All`
+  is in the task graph; the module's own `check`/`build`/`test` in the same invocation
+  force `All` (another project's do not: they never run this module's test task)
   (reason `check/build/test in the same run`, survives configuration-cache reuse), and
   so do two or more `generateShowcase` variants of the module (`several variants in the
   same run`: they share one showcase output and one state; `ShotSelection.fullRunReason`).

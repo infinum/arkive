@@ -8,6 +8,7 @@ import com.infinum.arkive.metadata.toJson
 import com.infinum.arkive.plugin.extensions.SnapshotRetention
 import com.infinum.arkive.plugin.generators.ShowcaseGeneratorImpl
 import com.infinum.arkive.plugin.incremental.MergeResult
+import com.infinum.arkive.plugin.incremental.ShotSelection
 import com.infinum.arkive.plugin.incremental.ShowcaseMerger
 import com.infinum.arkive.plugin.incremental.componentFiles
 import com.infinum.arkive.plugin.incremental.treeFiles
@@ -236,10 +237,8 @@ internal abstract class GenerateShowcaseTask : SourceTask() {
             ?.toSet()
             .orEmpty()
 
-    private fun previousItems(showcase: File): List<ShowcaseItem> {
-        val items = runCatching { fromJson<ArkiveModule>(showcase.readText()).items }.getOrDefault(emptyList())
-        return ShowcaseMerger.intactItems(showcase.parentFile, items)
-    }
+    private fun previousItems(showcase: File): List<ShowcaseItem> =
+        ShowcaseMerger.intactItems(showcase.parentFile, ShotSelection.showcaseItems(showcase))
 
     private fun promoteState(
         merged: MergeResult,
