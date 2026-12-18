@@ -193,6 +193,7 @@ arkive {
     enablePreviewParameters.set(true)    // expand @PreviewParameter values (default true)
     designFileKey.set("AbC123")          // your Figma file key — enables per-component Figma links
     snapshotRetention.set(SnapshotRetention.NONE) // see Snapshot testing below
+    incrementalRecording.set(true)       // re-record only what changed (default false)
     engine(Roborazzi) {                  // REQUIRED — every module picks its engine (see Engines)
         device.set("w1280dp-h800dp-mdpi") // the device snapshots render on, as Robolectric
                                           // qualifiers (default: a Pixel-6-class phone)
@@ -422,6 +423,98 @@ arkive {
     uiTree.set(false)
 }
 ```
+
+### Incremental recording
+
+On a big module, recording every preview takes a while. With incremental recording on,
+`generateShowcase<Variant>` re-records only the components whose code changed since the
+last successful recording and keeps the rest of the previous showcase:
+
+```kotlin
+arkive {
+    incrementalRecording.set(true)   // default false
+}
+```
+
+It needs `uiTree` (on by default): each UI tree lists the module's source files the
+component rendered, both the files of the composables it ran and the files they were
+called from.
+
+Before any other task of the build runs, Arkive hashes:
+
+- every file in the module dir, except its build dir, its golden dir, hidden dirs and the
+  dirs of other projects inside it;
+- every file of each project the module's unit tests depend on, directly or not, and of
+  each project the module declares in any other configuration (`ksp(project(…))`,
+  `compileOnly(project(…))`, compiler plugins), with the projects those declare, except
+  their build dirs, Arkive golden dirs, hidden dirs and the projects inside them;
+- the build logic: every `*.gradle`, `*.gradle.kts`, `*.toml` and `*.properties` file in
+  the root dir and in every parent project's dir, everything under `gradle/` except the
+  wrapper jar, and `buildSrc`, `build-logic` and every included build, except their build
+  and hidden dirs.
+
+After compilation it also hashes the content of the unit tests' classpath (libraries and
+other projects' outputs).
+
+When the only changed files are the module's own `.kt` files whose non-private top-level
+declarations are all plain `@Composable` functions (outside the root package), it
+re-records the components whose trees list those files, and keeps the rest. New previews,
+`@ArkiveView`s and components without a tree are always recorded.
+
+It records everything when:
+
+- there is no previous state (the first run, or after `clean`);
+- the configuration changed: variant, engine, device, test application, themes,
+  `enableVariants`, `enablePreviewParameters`, `snapshotRetention` or the Arkive version;
+- a tracked file was added;
+- such a `.kt` file changed the shape of its composables: a new or removed function, or a
+  changed name, parameter, receiver or return type (a call in another file may now pick a
+  different overload). Context parameters are not compared yet: after changing one, force
+  a full recording (below);
+- any other tracked file changed or was removed, such as a theme file with
+  `val Primary = Color(…)`, a resource, a build script, a file in another project or a
+  library;
+- `check`, `build` or `test` of the recording module run in the same invocation;
+- more than one variant of the module is recorded in the same invocation;
+- `uiTree` is off (it warns).
+
+With `snapshotRetention` `BASE` or `ALL`, a component whose base golden is missing from the
+golden directory is always recorded, so `verifyShowcase<Variant>` has every base golden it
+needs. So is a component whose golden differs from its image in the previous showcase, for
+example after a standalone `record…` run of an edit you later reverted. Missing variant
+goldens are not checked: if you delete one under `ALL`, force a full recording (below) to
+restore it.
+
+Each run logs what it decided, e.g.
+`Arkive: incremental recording — 31 component(s) kept, re-recording the rest`.
+`verifyShowcase<Variant>` always verifies everything.
+
+To force a full recording now, delete `build/arkive/incremental/` and re-run the
+variant's test task (`testAndroidHostTest` on KMP modules):
+
+```
+rm -rf <module>/build/arkive/incremental
+./gradlew :<module>:test<Variant>UnitTest --rerun :<module>:generateShowcase<Variant>
+```
+
+Deleting the directory alone only makes the next recording that actually runs a full one.
+If nothing changed since the last run, Gradle skips the test task and keeps the current
+showcase, which is already up to date.
+
+Because every task of every project waits for that hashing step, an edit saved during the
+build is either hashed and rendered, or seen as changed next time.
+Three cases stay outside that guarantee; after an edit to one of them during a build, force
+a full recording as shown above:
+
+- `buildSrc`, `build-logic` and included builds: they are separate builds whose tasks
+  Arkive can't order (plugin builds even run before any task), so an edit saved there
+  during the build can count as recorded;
+- build scripts, settings files, `gradle.properties` and version catalogs: Gradle reads
+  them before any task runs, so an edit saved after Gradle read it but before Arkive
+  hashed it is hashed in its new form while the build still uses the old one, and the next
+  run can keep snapshots rendered with the old configuration;
+- project dependencies a plugin adds lazily (`withDependencies`) or through dependency
+  substitution, when they are not on the unit tests' classpath: they are not tracked.
 
 ## Snapshot testing
 

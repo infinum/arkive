@@ -63,6 +63,7 @@ internal data class UiTree(
     val width: Float,
     val height: Float,
     val root: UiTreeNode,
+    val files: List<String> = emptyList(),
 ) {
     companion object {
         const val SCHEMA_VERSION = 1

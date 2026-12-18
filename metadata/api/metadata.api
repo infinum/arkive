@@ -1,5 +1,14 @@
 public final class com/infinum/arkive/metadata/JsonUtilsKt {
 	public static final fun getJson ()Lkotlinx/serialization/json/Json;
+	public static final fun uiTreeFiles (Ljava/lang/String;)Ljava/util/List;
+}
+
+public final class com/infinum/arkive/metadata/SnapshotNames {
+	public static final field FILE_PREFIX Ljava/lang/String;
+	public static final field INSTANCE Lcom/infinum/arkive/metadata/SnapshotNames;
+	public static final field PACKAGE_NAME Ljava/lang/String;
+	public static final field PAPARAZZI_BASE_METHOD Ljava/lang/String;
+	public static final field TEST_CLASS_NAME Ljava/lang/String;
 }
 
 public final class com/infinum/arkive/metadata/model/ArkiveModule {
@@ -170,6 +179,42 @@ public final class com/infinum/arkive/metadata/model/ComponentsMetaData$Companio
 	public final fun serializer ()Lkotlinx/serialization/KSerializer;
 }
 
+public final class com/infinum/arkive/metadata/model/IncrementalState {
+	public static final field Companion Lcom/infinum/arkive/metadata/model/IncrementalState$Companion;
+	public fun <init> (Ljava/lang/String;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/util/Map;
+	public final fun component3 ()Ljava/util/Map;
+	public final fun component4 ()Ljava/util/Map;
+	public final fun component5 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;Ljava/lang/String;)Lcom/infinum/arkive/metadata/model/IncrementalState;
+	public static synthetic fun copy$default (Lcom/infinum/arkive/metadata/model/IncrementalState;Ljava/lang/String;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;Ljava/lang/String;ILjava/lang/Object;)Lcom/infinum/arkive/metadata/model/IncrementalState;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAttributableFiles ()Ljava/util/Map;
+	public final fun getComponentFiles ()Ljava/util/Map;
+	public final fun getConfig ()Ljava/lang/String;
+	public final fun getFingerprint ()Ljava/util/Map;
+	public final fun getTestRun ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final synthetic class com/infinum/arkive/metadata/model/IncrementalState$$serializer : kotlinx/serialization/internal/GeneratedSerializer {
+	public static final field INSTANCE Lcom/infinum/arkive/metadata/model/IncrementalState$$serializer;
+	public final fun childSerializers ()[Lkotlinx/serialization/KSerializer;
+	public final fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Lcom/infinum/arkive/metadata/model/IncrementalState;
+	public synthetic fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;
+	public final fun getDescriptor ()Lkotlinx/serialization/descriptors/SerialDescriptor;
+	public final fun serialize (Lkotlinx/serialization/encoding/Encoder;Lcom/infinum/arkive/metadata/model/IncrementalState;)V
+	public synthetic fun serialize (Lkotlinx/serialization/encoding/Encoder;Ljava/lang/Object;)V
+	public fun typeParametersSerializers ()[Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/infinum/arkive/metadata/model/IncrementalState$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
 public final class com/infinum/arkive/metadata/model/ShowcaseItem {
 	public static final field Companion Lcom/infinum/arkive/metadata/model/ShowcaseItem$Companion;
 	public fun <init> (Lcom/infinum/arkive/metadata/model/Component;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;)V
@@ -201,6 +246,33 @@ public final synthetic class com/infinum/arkive/metadata/model/ShowcaseItem$$ser
 }
 
 public final class com/infinum/arkive/metadata/model/ShowcaseItem$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/infinum/arkive/metadata/model/SourceFiles {
+	public static final field Companion Lcom/infinum/arkive/metadata/model/SourceFiles$Companion;
+	public fun <init> (Ljava/util/Map;)V
+	public final fun component1 ()Ljava/util/Map;
+	public final fun copy (Ljava/util/Map;)Lcom/infinum/arkive/metadata/model/SourceFiles;
+	public static synthetic fun copy$default (Lcom/infinum/arkive/metadata/model/SourceFiles;Ljava/util/Map;ILjava/lang/Object;)Lcom/infinum/arkive/metadata/model/SourceFiles;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAttributableFiles ()Ljava/util/Map;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final synthetic class com/infinum/arkive/metadata/model/SourceFiles$$serializer : kotlinx/serialization/internal/GeneratedSerializer {
+	public static final field INSTANCE Lcom/infinum/arkive/metadata/model/SourceFiles$$serializer;
+	public final fun childSerializers ()[Lkotlinx/serialization/KSerializer;
+	public final fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Lcom/infinum/arkive/metadata/model/SourceFiles;
+	public synthetic fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;
+	public final fun getDescriptor ()Lkotlinx/serialization/descriptors/SerialDescriptor;
+	public final fun serialize (Lkotlinx/serialization/encoding/Encoder;Lcom/infinum/arkive/metadata/model/SourceFiles;)V
+	public synthetic fun serialize (Lkotlinx/serialization/encoding/Encoder;Ljava/lang/Object;)V
+	public fun typeParametersSerializers ()[Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/infinum/arkive/metadata/model/SourceFiles$Companion {
 	public final fun serializer ()Lkotlinx/serialization/KSerializer;
 }
 

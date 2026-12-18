@@ -5,6 +5,7 @@ package com.infinum.arkive.composeutils.uitree
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.runtime.tooling.CompositionData
+import androidx.compose.runtime.tooling.CompositionGroup
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -66,7 +67,27 @@ internal class ComposeUiTreeWalker(
             width = rootInfo.width / density,
             height = rootInfo.height / density,
             root = UiTreePruning.prune(attachHostedViews(root, rootInfo, density)),
+            files = appFiles(slotRoots),
         )
+    }
+
+    private fun appFiles(slotRoots: List<SlotGroup>): List<String> {
+        val definitions = runCatching { ComposableAttribution.definitionFiles(sourceInfos(), appPackages) }
+            .getOrNull()
+            ?: return emptyList()
+        return (ComposableAttribution.appFiles(slotRoots, appPackages) + definitions).sorted()
+    }
+
+    private fun sourceInfos(): Sequence<String> {
+        val groups = ArrayDeque<CompositionGroup>()
+        tables.forEach { data -> data.compositionGroups.forEach(groups::addLast) }
+        val sourceInfos = mutableListOf<String>()
+        while (groups.isNotEmpty()) {
+            val group = groups.removeLast()
+            group.sourceInfo?.let(sourceInfos::add)
+            group.compositionGroups.forEach(groups::addLast)
+        }
+        return sourceInfos.asSequence()
     }
 
     private fun reportOtherWindows(count: Int) {

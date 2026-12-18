@@ -1,5 +1,6 @@
 package com.infinum.arkive.processor.generators
 
+import com.infinum.arkive.metadata.SnapshotNames
 import com.squareup.kotlinpoet.ClassName
 import com.squareup.kotlinpoet.TypeSpec
 
@@ -14,12 +15,12 @@ internal interface EngineTestGenerator {
     fun generate(): TypeSpec
 
     companion object {
-        const val PACKAGE_NAME = "com.infinum.arkive"
-        const val TEST_CLASS_NAME = "ArkiveSnapshotTestGenerator"
+        const val PACKAGE_NAME = SnapshotNames.PACKAGE_NAME
+        const val TEST_CLASS_NAME = SnapshotNames.TEST_CLASS_NAME
 
         // Everything downstream (SnapshotsGrabber's boundary filter, the showcase
         // generator's filename parsing) keys on this prefix — both engines must use it.
-        const val SNAPSHOT_FILE_PREFIX = "${PACKAGE_NAME}_${TEST_CLASS_NAME}_"
+        const val SNAPSHOT_FILE_PREFIX = SnapshotNames.FILE_PREFIX
 
         const val JUNIT_PACKAGE = "org.junit"
 
