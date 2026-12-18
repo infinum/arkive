@@ -38,8 +38,10 @@ internal object ShowcaseMerger {
         previousExists: Boolean,
         currentIds: List<String>,
         skipped: Set<String>,
+        treesRecorded: Boolean,
     ): Boolean =
-        grabbedEmpty && previousExists && !(skipped.isNotEmpty() && skipped.containsAll(currentIds))
+        grabbedEmpty && previousExists &&
+            !(skipped.isNotEmpty() && (skipped.containsAll(currentIds) || !treesRecorded))
 
     fun keptIds(result: MergeResult, skipped: Set<String>): Set<String> =
         result.items

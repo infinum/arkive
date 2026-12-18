@@ -140,17 +140,13 @@ internal abstract class GenerateShowcaseTask : SourceTask() {
         // golden directory is legitimately empty. Regenerating from zero snapshots would
         // overwrite a perfectly good showcase with an empty one; keep the previous output.
         val previousOutput = outputDir.resolve(ARKIVE_SHOWCASE_FILE_NAME)
-        if (ShowcaseMerger.shouldKeepPreviousOutput(grabbed.isEmpty(), previousOutput.exists(), currentIds, skipped)) {
-            logger.warn(
-                "Arkive: no new snapshots to consume — keeping the previously generated " +
-                    "showcase at ${previousOutput.absolutePath}",
-            )
+        val uiTreeGrabber = UiTreeGrabber(buildDir.get().asFile.resolve(uiTreePath))
+        val uiTrees = if (uiTreeEnabled) uiTreeGrabber.available() else emptyMap()
+        if (keepsPreviousOutput(grabbed.isEmpty(), previousOutput, currentIds, skipped, uiTrees.isNotEmpty())) {
             return
         }
         invalidateState()
 
-        val uiTreeGrabber = UiTreeGrabber(buildDir.get().asFile.resolve(uiTreePath))
-        val uiTrees = if (uiTreeEnabled) uiTreeGrabber.available() else emptyMap()
         val freshItems = showcaseGenerator(skipped).generateShowcase(
             grabbed.map { it.relativePath },
             metadata,
@@ -191,6 +187,29 @@ internal abstract class GenerateShowcaseTask : SourceTask() {
 
         logger.warn("Showcase written to ${previousOutput.absolutePath}")
         promoteState(merged, keptIds, reshotItems, outputDir)
+    }
+
+    private fun keepsPreviousOutput(
+        grabbedEmpty: Boolean,
+        previousOutput: File,
+        currentIds: List<String>,
+        skipped: Set<String>,
+        treesRecorded: Boolean,
+    ): Boolean {
+        val keep = ShowcaseMerger.shouldKeepPreviousOutput(
+            grabbedEmpty = grabbedEmpty,
+            previousExists = previousOutput.exists(),
+            currentIds = currentIds,
+            skipped = skipped,
+            treesRecorded = treesRecorded,
+        )
+        if (keep) {
+            logger.warn(
+                "Arkive: no new snapshots to consume — keeping the previously generated " +
+                    "showcase at ${previousOutput.absolutePath}",
+            )
+        }
+        return keep
     }
 
     private fun showcaseGenerator(skipped: Set<String>) =

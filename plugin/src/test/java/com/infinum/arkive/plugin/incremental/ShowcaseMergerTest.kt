@@ -259,21 +259,30 @@ class ShowcaseMergerTest {
 
     @Test
     fun withoutSkipListAnEmptyGrabKeepsAnExistingShowcase() {
-        assertTrue(ShowcaseMerger.shouldKeepPreviousOutput(true, true, listOf("a"), emptySet()))
-        assertTrue(ShowcaseMerger.shouldKeepPreviousOutput(true, true, emptyList(), emptySet()))
-        assertFalse(ShowcaseMerger.shouldKeepPreviousOutput(true, false, listOf("a"), emptySet()))
-        assertFalse(ShowcaseMerger.shouldKeepPreviousOutput(false, true, listOf("a"), emptySet()))
+        listOf(true, false).forEach { trees ->
+            assertTrue(ShowcaseMerger.shouldKeepPreviousOutput(true, true, listOf("a"), emptySet(), trees))
+            assertTrue(ShowcaseMerger.shouldKeepPreviousOutput(true, true, emptyList(), emptySet(), trees))
+            assertFalse(ShowcaseMerger.shouldKeepPreviousOutput(true, false, listOf("a"), emptySet(), trees))
+            assertFalse(ShowcaseMerger.shouldKeepPreviousOutput(false, true, listOf("a"), emptySet(), trees))
+        }
     }
 
     @Test
-    fun anEmptyGrabKeepsTheShowcaseWhenSomeCurrentIdWasNotSkipped() {
-        assertTrue(ShowcaseMerger.shouldKeepPreviousOutput(true, true, listOf("a", "b"), setOf("a", "removed")))
+    fun anEmptyGrabWithTreesKeepsTheShowcaseWhenSomeCurrentIdWasNotSkipped() {
+        assertTrue(ShowcaseMerger.shouldKeepPreviousOutput(true, true, listOf("a", "b"), setOf("a", "removed"), true))
+    }
+
+    @Test
+    fun anEmptyGrabWithoutTreesMergesSoFailedReShotsAreDropped() {
+        assertFalse(ShowcaseMerger.shouldKeepPreviousOutput(true, true, listOf("a", "b"), setOf("a"), false))
     }
 
     @Test
     fun anEmptyGrabMergesWhenEveryCurrentIdWasSkipped() {
-        assertFalse(ShowcaseMerger.shouldKeepPreviousOutput(true, true, listOf("a", "b"), setOf("a", "b", "removed")))
-        assertFalse(ShowcaseMerger.shouldKeepPreviousOutput(true, true, emptyList(), setOf("removed")))
+        listOf(true, false).forEach { trees ->
+            assertFalse(ShowcaseMerger.shouldKeepPreviousOutput(true, true, listOf("a", "b"), setOf("a", "b", "removed"), trees))
+            assertFalse(ShowcaseMerger.shouldKeepPreviousOutput(true, true, emptyList(), setOf("removed"), trees))
+        }
     }
 
     @Test

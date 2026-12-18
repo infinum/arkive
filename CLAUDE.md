@@ -668,9 +668,13 @@ Details the design relies on:
   crashed re-shot can't pair with a stale tree.
   The clear runs only when the test task executes, not when it is UP-TO-DATE.
 - `GenerateShowcaseTask` is not build-cacheable (no load, no store) while `pending.json`
-  exists: a FROM-CACHE result would skip state promotion. The early return that keeps
-  the previous showcase on an empty grab applies only when not every current id is skipped
-  (`shouldKeepPreviousOutput`); when all are skipped it merges, so removed ids still drop.
+  exists: a FROM-CACHE result would skip state promotion. With a skip list, the early
+  return that keeps the previous showcase on an empty grab (`shouldKeepPreviousOutput`)
+  applies only when not every current id is skipped AND the UI-tree dir holds trees. All
+  skipped → merge, so removed ids still drop. No trees → the test ran (its `doFirst`
+  cleared the dir) and recorded nothing, e.g. every re-shot preview now throws → merge,
+  so those drop instead of keeping their old images. Trees but no goldens → the test was
+  UP-TO-DATE and NONE consumed the goldens earlier (trees are never consumed) → keep.
   Kept items' images and trees live only in the showcase output: the grabber copies only
   re-shot items' images (`ShowcaseMerger.referencedPaths`), `copyReferenced` only their
   trees, `pruneUnreferenced` deletes files no item references.
