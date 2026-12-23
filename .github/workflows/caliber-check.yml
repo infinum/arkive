@@ -1,0 +1,483 @@
+# Caliber check — template 1.0.7 for project arkive.
+# Save as .github/workflows/caliber-check.yml. Secrets: CALIBER_TOKEN (a CI token
+# from the project's Set up page) and CALIBER_ANTHROPIC_API_KEY (an Anthropic API key;
+# a repository that still has it as CALIBER_LLM_API_KEY, its earlier name, works too).
+# Fork pull requests get no secrets, so the check skips itself and exits 0.
+name: Caliber check
+
+on:
+  pull_request:
+    # `edited` for a new base branch alone: one into the default branch is checked again.
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  caliber-check:
+    name: Caliber check
+    if: github.event.action != 'edited' || github.event.changes.base != null
+    # On the job, not the workflow: an edit of the title or description, whose job is
+    # skipped, must not cancel a check that is running.
+    concurrency:
+      group: caliber-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+          # The agent reads the checkout: keep the job's GITHUB_TOKEN out of .git/config.
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "20"
+      - name: Run the Caliber check
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          CI_RUN_ID: ${{ github.run_id }}
+          CI_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          # The repository this job runs in: a project may have several.
+          CALIBER_REPO: ${{ github.server_url }}/${{ github.repository }}
+          CALIBER_TOKEN: ${{ secrets.CALIBER_TOKEN }}
+          CALIBER_ANTHROPIC_API_KEY: ${{ secrets.CALIBER_ANTHROPIC_API_KEY || secrets.CALIBER_LLM_API_KEY }}
+          CALIBER_MCP_URL: "https://app.caliberhq.io/mcp"
+          CALIBER_PROJECT_SLUG: "arkive"
+          CALIBER_TEMPLATE_VERSION: "1.0.7"
+          CALIBER_RUNTIME_VERSION: "2.1.286"
+        run: |
+          #!/usr/bin/env bash
+          # Caliber CI check runner. One script for GitHub Actions, GitLab CI and Bitbucket
+          # Pipelines; the CI templates embed it and set the CALIBER_* variables below.
+          #
+          # Environment
+          #   PR_NUMBER                 the pull/merge request number (required)
+          #   CI_RUN_ID, CI_RUN_URL     the CI run, stored on the audit runs (optional)
+          #   CALIBER_TOKEN             a CI token of the Caliber project (secret; empty on fork PRs)
+          #   CALIBER_ANTHROPIC_API_KEY the Anthropic API key the agent runs with (secret);
+          #                             CALIBER_LLM_API_KEY, its name before template 1.0.6, is
+          #                             read when it is unset
+          #   CALIBER_MCP_URL           the project's MCP endpoint, e.g. https://portal/mcp (required)
+          #   CALIBER_TEMPLATE_VERSION  the CI template version, sent with every submit_audit
+          #   CALIBER_RUNTIME_VERSION   the exact @anthropic-ai/claude-code version to install (required)
+          #   CALIBER_PROJECT_SLUG      the project slug, for the log only
+          #   CALIBER_REPO              the repository the job runs in (its URL, as the provider
+          #                             gives it); sent as `repo` with the check prompt and the
+          #                             status read, which a project with several repositories
+          #                             needs. Empty: none is sent (the project's only repository)
+          #   CALIBER_PR_BASE           the branch the pull request merges into now; by default the
+          #                             provider's (GITHUB_BASE_REF, CI_MERGE_REQUEST_TARGET_BRANCH_NAME,
+          #                             BITBUCKET_PR_DESTINATION_BRANCH)
+          #
+          # HTTP and JSON go through python3 (present in the default images of all three
+          # providers and in the backend test image) so the runner needs neither curl nor jq.
+          #
+          # Exit codes (decided by get_check_status on the server, not by the agent):
+          #   0  passed or signed_off; pending when every reason is signoff_missing
+          #   1  blocked
+          #   2  pending for any other reason (audit_gap, conformance_*), or a failed request
+          set -euo pipefail
+
+          if [ -z "${CALIBER_TOKEN:-}" ]; then
+            echo "Caliber check skipped: this job has no Caliber token (a fork PR). Run /caliber:check locally."
+            exit 0
+          fi
+
+          : "${PR_NUMBER:?PR_NUMBER is required}"
+          : "${CALIBER_MCP_URL:?CALIBER_MCP_URL is required}"
+          ANTHROPIC_KEY="${CALIBER_ANTHROPIC_API_KEY:-${CALIBER_LLM_API_KEY:-}}"
+          if [ -z "${ANTHROPIC_KEY}" ]; then
+            echo "Caliber check: CALIBER_ANTHROPIC_API_KEY is required (an Anthropic API key, in the CI secrets)." >&2
+            exit 2
+          fi
+          # No fallback to a dist-tag: the job installs the exact release the template names.
+          : "${CALIBER_RUNTIME_VERSION:?CALIBER_RUNTIME_VERSION is required (the template sets it)}"
+          export CALIBER_TEMPLATE_VERSION="${CALIBER_TEMPLATE_VERSION:-unknown}"
+          export CI_RUN_ID="${CI_RUN_ID:-}"
+          export CI_RUN_URL="${CI_RUN_URL:-}"
+          export CALIBER_REPO="${CALIBER_REPO:-}"
+
+          echo "Caliber check: project ${CALIBER_PROJECT_SLUG:-?}, PR #${PR_NUMBER}, template ${CALIBER_TEMPLATE_VERSION}"
+
+          # 2. The EXIT trap first, then the private directory it deletes.
+          CALIBER_TMP=""
+          cleanup() {
+            if [ -n "${CALIBER_TMP}" ] && [ -d "${CALIBER_TMP}" ]; then
+              rm -rf -- "${CALIBER_TMP}"
+            fi
+          }
+          trap cleanup EXIT
+
+          umask 077
+          CALIBER_TMP="$(mktemp -d "${RUNNER_TEMP:-$HOME}/caliber.XXXXXX")"
+          checkout_dir="$(pwd -P)"
+          tmp_real="$(cd "${CALIBER_TMP}" && pwd -P)"
+          case "${tmp_real}/" in
+            "${checkout_dir}/"*)
+              echo "Caliber check: refusing to keep secrets inside the checkout (${tmp_real}); set RUNNER_TEMP outside it." >&2
+              exit 2
+              ;;
+          esac
+
+          MCP_CONFIG="${CALIBER_TMP}/caliber-mcp.json"
+          python3 -I - "${MCP_CONFIG}" <<'PY'
+          import json, os, sys
+          config = {"mcpServers": {"caliber": {
+              "type": "http",
+              "url": os.environ["CALIBER_MCP_URL"],
+              "headers": {"Authorization": "Bearer " + os.environ["CALIBER_TOKEN"]},
+          }}}
+          with open(sys.argv[1], "w") as fh:
+              json.dump(config, fh)
+          PY
+
+          # One JSON-RPC call to the MCP endpoint: rpc <method> <params-json>; prints the
+          # response body. The token is read from the environment, never from an argument.
+          rpc() {
+            python3 -I - "$1" "$2" <<'PY'
+          import json, os, sys, urllib.request
+          method, params = sys.argv[1], json.loads(sys.argv[2])
+          body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
+          req = urllib.request.Request(
+              os.environ["CALIBER_MCP_URL"], data=body, method="POST",
+              headers={"Content-Type": "application/json",
+                       "Accept": "application/json, text/event-stream",
+                       "Authorization": "Bearer " + os.environ["CALIBER_TOKEN"]})
+          try:
+              with urllib.request.urlopen(req, timeout=60) as resp:
+                  raw = resp.read()
+          except Exception as exc:  # noqa: BLE001 - any failure is a request failure
+              print("Caliber check: request failed: " + type(exc).__name__ + ": " + str(exc), file=sys.stderr)
+              sys.exit(2)
+          sys.stdout.write(raw.decode("utf-8", "replace"))
+          PY
+          }
+
+          # The repository of this job as one more JSON member (`, "repo": "<url>"`), or nothing.
+          REPO_MEMBER="$(python3 -I -c '
+          import json, os
+          repo = os.environ.get("CALIBER_REPO", "").strip()
+          print(", \"repo\": " + json.dumps(repo) if repo else "")
+          ')"
+
+          # 3. A pull request this project doesn't check by itself (only pull requests into the
+          # default branch: brief assure-check-branches) passes without the agent. A failed read,
+          # a pull request Caliber doesn't know yet, or one whose base Caliber holds is not the
+          # event's (the base was just changed and the webhook is not in yet) is checked.
+          export CALIBER_PR_BASE="${CALIBER_PR_BASE:-${GITHUB_BASE_REF:-${CI_MERGE_REQUEST_TARGET_BRANCH_NAME:-${BITBUCKET_PR_DESTINATION_BRANCH:-}}}}"
+          NOT_CHECKED="$(rpc tools/call "{\"name\": \"get_check_status\", \"arguments\": {\"pr_number\": ${PR_NUMBER}${REPO_MEMBER}}}" 2> /dev/null | python3 -I -c '
+          import json, os, sys
+          try:
+              data = json.load(sys.stdin)
+          except ValueError:
+              sys.exit(0)
+          result = {} if "error" in data else (data.get("result") or {})
+          status = result.get("structuredContent") or {}
+          held = (status.get("change") or {}).get("base_branch")
+          event = os.environ.get("CALIBER_PR_BASE", "")
+          if event and held != event:
+              sys.exit(0)
+          print(" ".join(str(status.get("not_checked") or "").split()))
+          ' || true)"
+          if [ -n "${NOT_CHECKED}" ]; then
+            echo "Caliber check skipped: ${NOT_CHECKED}"
+            exit 0
+          fi
+
+          # 4. The pinned agent runtime, only for a pull request the agent checks.
+          npm i -g "@anthropic-ai/claude-code@${CALIBER_RUNTIME_VERSION}"
+
+          # 5. The check prompt.
+          PROMPT_JSON="$(rpc prompts/get "{\"name\": \"check\", \"arguments\": {\"pr_number\": \"${PR_NUMBER}\", \"push\": \"no\", \"ci\": \"true\"${REPO_MEMBER}}}")"
+          PROMPT="$(printf '%s' "${PROMPT_JSON}" | python3 -I -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          if "error" in data:
+              print("Caliber check: prompts/get failed: " + str(data["error"].get("message")), file=sys.stderr)
+              sys.exit(2)
+          print(data["result"]["messages"][0]["content"]["text"])
+          ')"
+
+          # 6. The git the agent may run: caliber-git, a wrapper written into the private
+          # directory. Prefix rules such as "Bash(git diff:*)" cannot hold git inside the
+          # checkout: `git diff /etc/hosts /dev/null` falls back to --no-index on its own for a
+          # path outside the work tree, --no-index may follow other options (or be abbreviated),
+          # and --output writes a file. The wrapper runs only diff, log, show, merge-base,
+          # rev-parse and rev-list, in the checkout, without pager, external diff or textconv,
+          # with no GIT_* variable from the caller; it refuses the options that read, write or
+          # run something outside the checkout (any unambiguous prefix of them too) and every
+          # path argument that resolves (symlinks followed) outside the checkout or into .git.
+          GIT_WRAPPER="${CALIBER_TMP}/bin/caliber-git"
+          mkdir "${CALIBER_TMP}/bin"
+          {
+            printf '#!/usr/bin/env python3\n'
+            printf 'ROOT = %s\n' "$(python3 -I -c 'import json, sys; print(json.dumps(sys.argv[1]))' "${checkout_dir}")"
+            cat <<'CALIBER_GIT'
+          import os
+          import sys
+
+          SUBCOMMANDS = ("diff", "log", "show", "merge-base", "rev-parse", "rev-list")
+          # Long options that read or write files outside the checkout, run a program or repoint
+          # git. git takes any unambiguous prefix of a long option, so every prefix is refused.
+          BLOCKED = ("--no-index", "--output", "--output-directory", "--ext-diff", "--textconv",
+                     "--orderfile", "--git-dir", "--work-tree", "--exec-path", "--namespace",
+                     "--config", "--config-env", "--paginate", "--super-prefix")
+          ALLOWED_EXACT = ("--text",)  # a real option that is also a prefix of --textconv
+          # Short options whose value is stuck to them (-U0, -Sfoo): the rest of the cluster is
+          # that value, not more options. -O<orderfile> reads a file and is refused.
+          VALUE_SHORT = "UMCBlSGXInL"
+          ROOT = os.path.realpath(ROOT)
+          GIT_DIR = os.path.join(ROOT, ".git")
+
+
+          def refuse(reason):
+              sys.stderr.write("caliber-git: refused: " + reason + "\n")
+              sys.exit(2)
+
+
+          def inside(path, base):
+              return path == base or path.startswith(base + os.sep)
+
+
+          def check_option(arg):
+              if arg.startswith("--"):
+                  name = arg.split("=", 1)[0]
+                  if name in ALLOWED_EXACT:
+                      return
+                  for blocked in BLOCKED:
+                      if len(name) > 2 and blocked.startswith(name):
+                          refuse(arg + " (" + blocked + " is not allowed)")
+                  return
+              for char in arg[1:]:
+                  if char == "O":
+                      refuse(arg + " (-O reads a file)")
+                  if char in VALUE_SHORT:
+                      return
+
+
+          def check_path(arg):
+              candidate = os.path.join(ROOT, arg)
+              if inside(os.path.normpath(candidate), GIT_DIR):
+                  refuse(arg + " is in .git")
+              if not (os.path.isabs(arg) or ".." in arg.split("/") or os.path.lexists(candidate)):
+                  return  # a revision, a pattern or a path that does not exist
+              real = os.path.realpath(candidate)
+              if not inside(real, ROOT):
+                  refuse(arg + " resolves outside the checkout")
+              if inside(real, GIT_DIR):
+                  refuse(arg + " resolves into .git")
+
+
+          def main(argv):
+              if not argv or argv[0] not in SUBCOMMANDS:
+                  refuse("the first argument must be one of " + ", ".join(SUBCOMMANDS))
+              sub, args = argv[0], argv[1:]
+              paths_only = False
+              for arg in args:
+                  if "\0" in arg:
+                      refuse("NUL in an argument")
+                  if paths_only:
+                      check_path(arg)
+                  elif arg == "--":
+                      paths_only = True
+                  elif arg.startswith("-") and arg != "-":
+                      check_option(arg)
+                  else:
+                      check_path(arg)
+              safe = ["--no-ext-diff", "--no-textconv"] if sub in ("diff", "log", "show") else []
+              env = {k: v for k, v in os.environ.items()
+                     if not k.startswith("GIT_") and k != "ANTHROPIC_API_KEY"}
+              env["GIT_PAGER"] = "cat"
+              command = ["git", "--no-pager", "-C", ROOT, "-c", "core.fsmonitor=false",
+                         "-c", "core.hooksPath=/dev/null", sub] + safe + args
+              try:
+                  os.execvpe("git", command, env)
+              except OSError as exc:
+                  refuse("cannot run git: " + str(exc))
+
+
+          main(sys.argv[1:])
+          CALIBER_GIT
+          } > "${GIT_WRAPPER}"
+          chmod 500 "${GIT_WRAPPER}"
+
+          # Symlinks in the checkout that lead outside it (or into .git): the PR controls them,
+          # so each gets its own Read deny rule in case the file tools match the link's path.
+          LINK_RULES=()
+          while IFS= read -r -d '' rule; do
+            LINK_RULES+=("${rule}")
+          done < <(python3 -I - "${checkout_dir}" <<'PY'
+          import os, sys
+          root = os.path.realpath(sys.argv[1])
+          git_dir = os.path.join(root, ".git")
+          def inside(path, base):
+              return path == base or path.startswith(base + os.sep)
+          for dirpath, dirnames, filenames in os.walk(root):
+              if dirpath == root and ".git" in dirnames:
+                  dirnames.remove(".git")
+              for name in dirnames + filenames:
+                  path = os.path.join(dirpath, name)
+                  if os.path.islink(path):
+                      real = os.path.realpath(path)
+                      if not inside(real, root) or inside(real, git_dir):
+                          sys.stdout.write("Read(/" + path + ")\0Read(/" + path + "/**)\0")
+          PY
+          )
+          if [ "${#LINK_RULES[@]}" -gt 0 ]; then
+            echo "Caliber check: $(( ${#LINK_RULES[@]} / 2 )) symlink(s) in the checkout lead outside it; the agent may not read them."
+          fi
+
+          # The one command the agent may run. The CLI lets some read-only commands through
+          # without a rule; this hook, given to it with --settings, refuses every Bash command
+          # that is not caliber-git with plain arguments (the push hook's token mode does the
+          # same). It tells the wrapper by its path, so that path must be one word.
+          case "${GIT_WRAPPER}" in
+            *[!A-Za-z0-9_./-]*)
+              echo "Caliber check: the runner's temporary directory has a space or another special character in its path (${GIT_WRAPPER}); set RUNNER_TEMP to a plain path." >&2
+              exit 2
+              ;;
+          esac
+          ONLY_GIT="${CALIBER_TMP}/bin/only-caliber-git"
+          {
+            printf '#!/usr/bin/env python3\n'
+            printf 'WRAPPER = %s\n' "$(python3 -I -c 'import json, sys; print(json.dumps(sys.argv[1]))' "${GIT_WRAPPER}")"
+            cat <<'ONLY_GIT'
+          import json
+          import re
+          import sys
+
+
+          def refuse():
+              sys.stderr.write("Only caliber-git <subcommand> <args> may be run here, one command at a time, its arguments plain or in single quotes ('--format=%h %s').\n")
+              sys.exit(2)
+
+
+          # Anything it cannot read is refused: the hook never lets a command through by failing.
+          try:
+              data = json.load(sys.stdin)
+              command = (data.get("tool_input") or {}).get("command") \
+                  if data.get("tool_name") == "Bash" else None
+          except Exception:
+              refuse()
+          if data.get("tool_name") != "Bash":
+              sys.exit(0)
+          # The wrapper, then words a shell takes as they are: plain characters, or one word in
+          # single quotes for a path with brackets, parentheses, a space, % or #. No
+          # substitution, redirection, glob outside quotes, or second command.
+          PLAIN = r"[A-Za-z0-9_./:@^,+=~{}-]+"
+          QUOTED = r"\x27[A-Za-z0-9_./:@^,+=~{}\[\]()%# -]+\x27"
+          if not isinstance(command, str) or not command.startswith(WRAPPER) \
+                  or not re.fullmatch("( (?:" + PLAIN + "|" + QUOTED + "))*", command[len(WRAPPER):]):
+              refuse()
+          ONLY_GIT
+          } > "${ONLY_GIT}"
+          chmod 500 "${ONLY_GIT}"
+          AGENT_SETTINGS="$(python3 -I -c '
+          import json, sys
+          print(json.dumps({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
+              {"type": "command", "command": sys.argv[1]}]}]}}))
+          ' "${ONLY_GIT}")"
+
+          PROMPT="In this CI job run git only as \`${GIT_WRAPPER} <subcommand> <args>\` (subcommands: diff, log, show, merge-base, rev-parse, rev-list; it runs in the checkout root, so give paths relative to it; put an argument that has brackets, parentheses, a space, % or # in single quotes, e.g. 'app/[slug]/page.tsx' or '--format=%h %s'; double quotes are refused); one command at a time, no pipes or redirection; a plain \`git\` command is not allowed. Read only files inside the checkout, ${checkout_dir}.
+
+          ${PROMPT}"
+
+          # 7. The agent: read-only tools, caliber-git, no push. What it audits is untrusted
+          # input, the pull request's own agent configuration included, so it runs in the CLI's
+          # restricted mode: no settings file is loaded but the hook above (not the pull
+          # request's .claude/settings*.json: hooks, permissions, env, enabled MCP servers), no
+          # project memory (CLAUDE.md, CLAUDE.local.md, .claude/rules), no MCP server but
+          # Caliber's (--strict-mcp-config: not the pull request's .mcp.json), no built-in tool
+          # but Bash, Read, Grep and Glob, and the file tools confined to the checkout. It gets
+          # neither secret of the job in its environment and may not read the private directory
+          # (the MCP config file in it carries the CI token), /proc (every process's
+          # environment: ANTHROPIC_API_KEY of the agent, CALIBER_TOKEN of this shell), /dev,
+          # /sys or the checkout's .git. Bash is held to the wrapper above, which keeps git inside
+          # the checkout. ANTHROPIC_API_KEY itself cannot be withheld: the agent runtime
+          # authenticates with it.
+          RUN_JSON="${CALIBER_TMP}/caliber-run.json"
+          set +e
+          env -u CALIBER_TOKEN -u CALIBER_ANTHROPIC_API_KEY -u CALIBER_LLM_API_KEY \
+            ANTHROPIC_API_KEY="${ANTHROPIC_KEY}" CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 \
+            claude -p "${PROMPT}" \
+            --restricted --tools "Bash,Read,Grep,Glob" --settings "${AGENT_SETTINGS}" \
+            --mcp-config "${MCP_CONFIG}" --strict-mcp-config \
+            --allowedTools "mcp__caliber__*" "Bash(${GIT_WRAPPER}:*)" Read Grep Glob \
+            --disallowedTools "Read(/${CALIBER_TMP}/**)" "Read(/${tmp_real}/**)" "Read(//proc/**)" \
+              "Read(//dev/**)" "Read(//sys/**)" "Read(/${checkout_dir}/.git/**)" \
+              ${LINK_RULES[@]+"${LINK_RULES[@]}"} \
+            --max-turns 200 --output-format json > "${RUN_JSON}"
+          agent_exit=$?
+          set -e
+          if [ "${agent_exit}" -ne 0 ]; then
+            echo "Caliber check: the agent exited with ${agent_exit}; asking the server for the status anyway." >&2
+          fi
+          python3 -I - "${RUN_JSON}" <<'PY' || true
+          import json, sys
+          try:
+              with open(sys.argv[1]) as fh:
+                  data = json.load(fh)
+          except Exception:
+              sys.exit(0)
+          text = data.get("result") if isinstance(data, dict) else None
+          if isinstance(text, str) and text.strip():
+              print("--- agent summary ---")
+              print(text.strip())
+              print("---------------------")
+          PY
+
+          # 8. The exit code comes from the server.
+          refused() {
+            printf '%s' "$1" | python3 -I -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          sys.exit(0 if "error" in data or (data.get("result") or {}).get("isError") else 1)
+          '
+          }
+          STATUS_JSON="$(rpc tools/call "{\"name\": \"get_check_status\", \"arguments\": {\"pr_number\": ${PR_NUMBER}${REPO_MEMBER}}}")"
+          # A project with one repository needs no `repo`, and this job's address may not be
+          # the project's (a renamed or transferred repository, a mirror): a refused read is
+          # asked once more without it, as the templates before 1.0.4 asked. A project with
+          # several repositories refuses that too, and the first answer is the one printed.
+          if [ -n "${REPO_MEMBER}" ] && refused "${STATUS_JSON}"; then
+            RETRY_JSON="$(rpc tools/call "{\"name\": \"get_check_status\", \"arguments\": {\"pr_number\": ${PR_NUMBER}}}")"
+            if ! refused "${RETRY_JSON}"; then
+              STATUS_JSON="${RETRY_JSON}"
+            fi
+          fi
+          printf '%s' "${STATUS_JSON}" | python3 -I -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          if "error" in data:
+              print("Caliber check: get_check_status failed: " + str(data["error"].get("message")))
+              sys.exit(2)
+          result = data.get("result") or {}
+          if result.get("isError"):
+              text = "".join(c.get("text", "") for c in result.get("content", []) if isinstance(c, dict))
+              print("Caliber check: get_check_status failed: " + text)
+              sys.exit(2)
+          status = result.get("structuredContent") or {}
+          state = status.get("status")
+          reasons = status.get("reasons") or []
+          codes = [r.get("code") if isinstance(r, dict) else str(r) for r in reasons]
+          url = status.get("url") or ""
+          line = "Caliber check: " + str(state) + (" (" + ", ".join(str(c) for c in codes) + ")" if codes else "")
+          if url:
+              line += " " + url
+          print(line)
+          if state in ("passed", "signed_off"):
+              sys.exit(0)
+          if state == "pending" and codes and all(c == "signoff_missing" for c in codes):
+              sys.exit(0)
+          for r in reasons:
+              if isinstance(r, dict):
+                  print("  - " + str(r.get("code")) + ": " + str(r.get("message") or r.get("detail") or ""))
+              else:
+                  print("  - " + str(r))
+          next_action = status.get("next_action")
+          if next_action:
+              print("Next: " + str(next_action))
+          sys.exit(1 if state == "blocked" else 2)
+          '

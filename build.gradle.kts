@@ -130,8 +130,8 @@ plugins.withType(org.jetbrains.kotlin.gradle.targets.js.yarn.YarnPlugin::class.j
         resolution("diff", "8.0.3") // CVE-2026-24001
         resolution("brace-expansion", "5.0.12") // CVE-2026-102276, CVE-2026-102277, CVE-2026-102278
         // 14.0.2: an aborted walk kept reading directories in the background
-        resolution("glob", "14.0.2") // CVE-2026-118773
+        resolution("glob", "14.0.9") // CVE-2026-118773, CVE-2026-137196
         // 11.0.1: a **/../ pattern multiplied glob parts, then quadratic processing (CPU/memory DoS, CVE-2026-118764)
-        resolution("minimatch", "11.0.9")
+        resolution("minimatch", "11.0.13") // CVE-2026-141514
     }
 }
