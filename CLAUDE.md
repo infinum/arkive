@@ -57,9 +57,10 @@ theirs to move independently.
   `:plugin:test --tests 'ShowcaseGeneratorImplTest'`). Unit suites: composeUtils' uitree
   core (JSON, pruning, assembly, attribution, semantics mapping, interop, session) and
   `ArkiveShotConfigTest` and `ArkiveShotSelectionTest`, processor (`ComposeRunnerSpecTest`,
-  `ComposeVariantSpecTest`, `ModulePackagesTest`, `SourceFileClassifierTest`), testprocessor
-  (`ViewHostTest`, `ShotConfigTest`), metadata (`ShowcaseJsonCompatibilityTest`,
-  `IncrementalJsonTest`), plugin (`ShowcaseGeneratorImplTest`, `UiTreeGrabberTest`,
+  `ComposeVariantSpecTest`, `ModulePackagesTest`, `PreviewCollectorTest`,
+  `SourceFileClassifierTest`), testprocessor (`ViewHostTest`, `ShotConfigTest`), metadata
+  (`ShowcaseJsonCompatibilityTest`, `IncrementalJsonTest`), plugin
+  (`ShowcaseGeneratorImplTest`, `AnnotationTargetsTest`, `UiTreeGrabberTest`,
   `InputFingerprintTest`, `ShotSelectorTest`, `ShotSelectionTest`, `ShowcaseMergerTest`,
   `ProjectTreesTest`, `IncrementalWiringTest`, `StartTestRunActionTest`)
 - Full sample pipeline (records every preview — hundreds of snapshots with variants on —
@@ -86,6 +87,18 @@ theirs to move independently.
   `~/.gradle/gradle.properties`. Signing only engages when a key is configured, so the
   CI bootstrap (`publishToMavenLocal`) works keyless. Published versions are immutable.
   There is no more `deployAll` and no OSSRH staging API dance.
+  **Central quota:** Infinum's org shares a monthly limit of 7 releases, 80 MB and 5,360
+  files (check central.sonatype.com/publishing/usage before releasing). 0.1.0 (~1,340
+  files) went over the old 1,000-file limit. Two things keep a release at ~260 files:
+  `maven-publish.gradle`'s `trimMavenCentralBundle` deletes the optional checksums
+  (`.sha256`/`.sha512` and the `.asc` checksums; Central only requires an `.asc` for
+  every file plus `.md5`/`.sha1` for every non-`.asc` file) from vanniktech's staging
+  repo (`build/publishing/mavenCentral`) before it gets zipped, and fails the build if
+  that folder moves; and `:annotations` publishes only 6 targets (see Compatibility
+  constraints). Every added target or publication costs ~20 files per release. Any
+  `publish…ToMavenCentralRepository` run with Central credentials configured uploads a
+  deployment at the end of the build; to inspect a bundle without using quota, run it
+  with none and open `build/publish/*.zip`.
 
 CI (`.github/workflows/quality_checks.yml`) runs the same bootstrap-then-build flow
 (detekt, the module builds, the samples' `generateWebShowcase`, then
@@ -191,8 +204,16 @@ against the same Arkive version, so cross-version binary drift can't reach consu
   Consumers commonly pin their Gradle JDK to 17 (Studio sync runs the plugin in that
   daemon) — never raise this floor, and never leave jvmTarget implicit: Kotlin silently
   follows whatever JDK runs the deploy.
-- `:annotations` publishes a **full KMP target matrix** (jvm serves plain-Android
-  consumers; the rest exist so a `commonMain` dependency resolves everywhere). Apple
+- `:annotations` publishes **exactly the targets Compose Multiplatform UI publishes**:
+  jvm, js, wasmJs, iosArm64, iosSimulatorArm64, macosArm64 (checked on
+  `org.jetbrains.compose.ui:ui` 1.11.1). jvm serves plain-Android consumers; the rest
+  exist so a `commonMain` dependency resolves on every target a module with an annotated
+  common preview can have (it depends on Compose UI there, so it can't have others).
+  The tvOS/watchOS/Linux/mingw and x64 Apple targets were dropped (Productive 2310) to stay
+  within the Central quota (see Commands); don't add a target Compose UI doesn't
+  support. `PUBLISHED_NATIVE_TARGETS` in `:plugin`'s `AnnotationTargets.kt` must list
+  the same native targets: a consumer declaring any other target gets the annotations in
+  androidMain instead, with a warning (see "klib forward-compatibility"). Apple
   targets are built on a macOS host — deploys run from macOS; the Linux CI bootstrap
   skips them, and the samples only need the jvm artifact.
   Dokka javadoc cannot render KMP modules, so `:annotations` doesn't apply `dokka.gradle`
@@ -247,7 +268,8 @@ Selection, by priority:
   hardcoded in `RoborazziEngine`), flips
   `includeAndroidResources` reflectively on `android {}` flavors, and declares the golden
   dir as a test-task input — without that, editing a golden leaves the test UP-TO-DATE
-  and verify silently "passes" (found the hard way).
+  and verify silently "passes" (found the hard way). The goldens are NOT a test-task
+  output, so its record runs are kept out of the build cache (see "Showcase pipeline").
 - The generated Roborazzi test is **one parameterized test per snapshot**
   (`ParameterizedRobolectricTestRunner`, parameters collected by running the shooters
   with a recording callback). This is load-bearing, not style: Robolectric frees
@@ -347,9 +369,9 @@ Selection, by priority:
 Modules and how they compose at a consumer's build time:
 
 - **annotations** — `@ArkiveComposable` / `@ArkiveView` (SOURCE retention; on the consumer's
-  compile classpath). Multiplatform: sources in `commonMain`, published for a broad KMP
-  target matrix (jvm, js, wasmJs, Apple, linux, mingw) so KMP consumers can annotate
-  common previews.
+  compile classpath). Multiplatform: sources in `commonMain`, published for the Compose
+  Multiplatform UI targets (jvm, js, wasmJs, iosArm64, iosSimulatorArm64, macosArm64) so
+  KMP consumers can annotate common previews.
 - **processor** (KSP; `kspDebug` on plain android — per-adapter configuration names under
   "Consumer adapters") — collectors
   (`ArkiveComposableCollector`, `PreviewCollector` for plain `@Preview`s, `ArkiveViewCollector`)
@@ -456,7 +478,11 @@ repo's Kotlin and are NOT readable by consumers on older Kotlin — merely being
 commonMain classpath breaks their iOS/js compiles. `wireAnnotationsWhereConsumable`
 compares the consumer's KGP version against `ArkiveVersion.builtWithKotlin` (stamped into
 arkive.properties) and wires annotations into commonMain only when safe, androidMain
-otherwise (warned). Plain `@Preview` in commonMain needs no dependency and always works.
+otherwise (warned). It also falls back to androidMain (warned) when the consumer declares
+a Kotlin target the annotations aren't published for (`targetsWithoutAnnotations`:
+matched by platform type and konan target, read reflectively), since a commonMain
+dependency must resolve for every target. Targets it can't read keep commonMain. Plain
+`@Preview` in commonMain needs no dependency and always works.
 
 `GenerateShowcaseTask.setSource` must stay narrow (snapshots dir + KSP resources dir) —
 declaring the project dir makes every unrelated task output an undeclared input, which
@@ -481,9 +507,38 @@ survives in the golden directory, decided from the generated items, not filename
 Because NONE *consumes* the goldens, a re-run whose record task was up-to-date grabs
 zero snapshots — the task then KEEPS the previously generated showcase instead of
 overwriting it with an empty one (regenerate-from-nothing was a real bug: every second
-`generateWebShowcase` wiped unchanged modules).
+`generateWebShowcase` wiped unchanged modules). The fallback is meant for UP-TO-DATE
+only. With the build cache on, a record run whose inputs matched an earlier run (after a
+branch switch or a JDK change) came back FROM-CACHE: Gradle restored the test task's outputs (UI trees,
+reports) but not PNGs written outside them, so the fallback kept a showcase built from
+OTHER code, silently (also found the hard way). So `keepRecordRunsOutOfBuildCache`
+(ArkivePlugin) puts `doNotCacheIf` on the variant's test task, true only when
+`SnapshotEngineAdapter.recordsOutsideTestOutputs` says this invocation records outside the
+task's outputs. That is Roborazzi, where Arkive captures into the golden dir by explicit
+path, whenever it records: its record or verifyAndRecord task is in the graph, or
+`roborazzi.test.record=true`. Paparazzi answers false: it declares its snapshot dir as an
+output of record runs, so a cached record run restores Arkive's PNGs too. Verify and plain
+test runs (the consumer's own test/check) stay cacheable. `GenerateShowcaseTask` itself
+never skips (`@DisableCachingByDefault` + `upToDateWhen { false }`): retention deletes its
+own inputs, and re-recorded PNGs are usually byte-identical, so an UP-TO-DATE or FROM-CACHE
+run used to skip retention and leave every NONE-consumed golden in `src/`. Verified on the
+samples with the cache on (2026-11-23): alternating JBR 21 / OpenJDK 23 plus a preview edit
+always re-records under Roborazzi, also with the configuration cache reused; under
+Paparazzi a FROM-CACHE record run restores the PNGs and the showcase is right.
 `GenerateWebShowcaseTask` (root) aggregates each module's output into
 `<root>/build/generated/arkive/showcase/<module>/` and copies the web template beside it.
+Neither level keeps leftovers. The grabber copies the re-shot items' images into the
+module's `images/` (and `UiTreeGrabber.copyReferenced` their trees into `uitree/`) without
+deleting anything, and `ShowcaseMerger.pruneUnreferenced` deletes from both what the JSON
+doesn't use as the task's LAST step, warning about files it couldn't delete: a run that
+fails before the new JSON is written must not leave the previous JSON naming missing
+images. That covers file names only: same-named images may already be the newer ones,
+which is accepted (the build fails visibly; no staging dir for it). The prune covers files
+of earlier runs, including those of components no longer in the showcase (under retention
+ALL a renamed or removed component's golden stays in the golden dir for good; only the
+output copy goes). The aggregate deletes each `<module>/` before copying it. Before this,
+PNGs of renamed or removed components, or of the other engine, piled up in both and
+shipped.
 
 UI trees ride alongside, never through the golden dir: the plugin sets
 `arkive.uitree.dir = build/arkive/uitree/<variant>/` on the variant's test task (declared
@@ -732,8 +787,9 @@ Details the design relies on:
   with a new random id (`test-run.txt`), so a
   crashed re-shot can't pair with a stale tree.
   The clear runs only when the test task executes, not when it is UP-TO-DATE.
-- `GenerateShowcaseTask` is not build-cacheable (no load, no store) while `pending.json`
-  exists: a FROM-CACHE result would skip state promotion. With a skip list, the early
+- `GenerateShowcaseTask` is never cached or UP-TO-DATE (see "Showcase pipeline"), which
+  incremental recording needs too: a skipped run would skip state promotion. With a skip
+  list, the early
   return that keeps the previous showcase on an empty grab (`shouldKeepPreviousOutput`)
   applies only when not every current id is skipped AND the test did not run since the
   showcase was built: the UI-tree dir's `test-run.txt` stamp equals the `testRun` the

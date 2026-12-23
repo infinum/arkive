@@ -71,12 +71,12 @@ internal object ShowcaseMerger {
 
     fun referencedPaths(items: List<ShowcaseItem>): Set<String> = items.flatMap(::outputPaths).toSet()
 
-    fun pruneUnreferenced(showcaseDir: File, items: List<ShowcaseItem>) {
+    fun pruneUnreferenced(showcaseDir: File, items: List<ShowcaseItem>): List<File> {
         val referenced = items.flatMap(::outputPaths).map { File(it).name }.toSet()
-        OUTPUT_DIRS.forEach { dir ->
+        return OUTPUT_DIRS.flatMap { dir ->
             showcaseDir.resolve(dir).listFiles()
-                ?.filter { it.name !in referenced }
-                ?.forEach { it.deleteRecursively() }
+                ?.filter { it.name !in referenced && !it.deleteRecursively() }
+                .orEmpty()
         }
     }
 

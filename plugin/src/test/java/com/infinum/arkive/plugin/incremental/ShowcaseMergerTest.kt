@@ -5,10 +5,12 @@ import com.infinum.arkive.metadata.model.ComponentVariant
 import com.infinum.arkive.metadata.model.IncrementalState
 import com.infinum.arkive.metadata.model.ShowcaseItem
 import java.io.File
+import java.nio.file.Files
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -300,10 +302,28 @@ class ShowcaseMergerTest {
             .forEach { path -> showcase.resolve(path).apply { parentFile.mkdirs() }.writeText("x") }
         val a = item("a", listOf(variant("a", "ldpi")), "uitree/a.json")
 
-        ShowcaseMerger.pruneUnreferenced(showcase, listOf(a))
+        assertEquals(emptyList<File>(), ShowcaseMerger.pruneUnreferenced(showcase, listOf(a)))
 
         assertEquals(listOf("a.png", "a_density_ldpi.png"), showcase.resolve("images").list()!!.sorted())
         assertEquals(listOf("a.json"), showcase.resolve("uitree").list()!!.sorted())
+    }
+
+    @Test
+    fun filesThatCannotBePrunedAreReported() {
+        val showcase = temp.newFolder("showcase")
+        val images = showcase.resolve("images").apply { mkdirs() }
+        images.resolve("stale.png").writeText("x")
+        images.setWritable(false)
+        try {
+            assumeFalse(Files.isWritable(images.toPath()))
+
+            val undeletable = ShowcaseMerger.pruneUnreferenced(showcase, emptyList())
+
+            assertEquals(listOf("stale.png"), undeletable.map { it.name })
+            assertEquals(listOf("stale.png"), images.list()!!.sorted())
+        } finally {
+            images.setWritable(true)
+        }
     }
 
     @Test

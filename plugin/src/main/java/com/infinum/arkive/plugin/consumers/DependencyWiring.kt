@@ -12,24 +12,27 @@ internal const val JUNIT_DEPENDENCY = "junit:junit:4.13.2"
 internal const val JUNIT_VINTAGE_DEPENDENCY = "org.junit.vintage:junit-vintage-engine:5.9.1"
 
 /**
- * Wires the multiplatform annotations into commonMain when the consumer's Kotlin can
- * actually read them, androidMain otherwise. Native/js klibs are not forward-compatible:
- * merely having the annotations on the commonMain classpath breaks every non-JVM
- * compilation of a consumer whose Kotlin is older than the Kotlin the annotations were
- * built with — even if the annotations are never used. The JVM artifact carries a
- * Kotlin 2.0 language floor, so androidMain is always safe. Plain `@Preview`s in
- * commonMain need no Arkive dependency and are collected either way.
+ * Wires the multiplatform annotations into commonMain when every target of the consumer
+ * can actually consume them, androidMain otherwise. Two things rule commonMain out:
+ * - the consumer's Kotlin is older than the Kotlin the annotations were built with.
+ *   Native/js klibs are not forward-compatible: merely having the annotations on the
+ *   commonMain classpath breaks every non-JVM compilation, even if they are never used;
+ * - the consumer declares a target the annotations aren't published for (see
+ *   [PUBLISHED_NATIVE_TARGETS]), e.g. iosX64 on Compose Multiplatform 1.10 or older. A
+ *   commonMain dependency has to resolve for every target, so it would fail resolution.
  *
- * Deferred to afterEvaluate so the consumer's Kotlin version is reliably readable.
+ * The JVM artifact carries a Kotlin 2.2 language floor, so androidMain is always safe.
+ * Plain `@Preview`s in commonMain need no Arkive dependency and are collected either way.
+ *
+ * Deferred to afterEvaluate so the consumer's Kotlin version and targets are readable.
  */
 internal fun Project.wireAnnotationsWhereConsumable(notation: String) {
     afterEvaluate {
         val consumerKotlin = consumerKotlinVersion()
         val requiredKotlin = ArkiveVersion.builtWithKotlin
-        val configurationName =
-            if (consumerKotlin != null && versionAtLeast(consumerKotlin, requiredKotlin)) {
-                "commonMainImplementation"
-            } else {
+        val unpublishedTargets = targetsWithoutAnnotations()
+        val configurationName = when {
+            consumerKotlin == null || !versionAtLeast(consumerKotlin, requiredKotlin) -> {
                 logger.warn(
                     "Arkive: this project's Kotlin ($consumerKotlin) is older than the Kotlin " +
                         "Arkive's annotations were built with ($requiredKotlin), and klibs are not " +
@@ -38,6 +41,18 @@ internal fun Project.wireAnnotationsWhereConsumable(notation: String) {
                 )
                 "androidMainImplementation"
             }
+            unpublishedTargets.isNotEmpty() -> {
+                logger.warn(
+                    "Arkive: this project declares Kotlin targets Arkive's annotations are not " +
+                        "published for (${unpublishedTargets.joinToString()}) — @ArkiveComposable is " +
+                        "available in androidMain only. The annotations are published for the targets " +
+                        "Compose Multiplatform UI supports: $PUBLISHED_TARGETS_DESCRIPTION. Previews in " +
+                        "commonMain are still collected via plain @Preview.",
+                )
+                "androidMainImplementation"
+            }
+            else -> "commonMainImplementation"
+        }
         if (configurations.findByName(configurationName) != null) {
             addDependencyIfMissing(configurationName, notation)
         }

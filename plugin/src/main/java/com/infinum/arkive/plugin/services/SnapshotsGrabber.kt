@@ -58,6 +58,9 @@ internal class SnapshotsGrabberImpl(
             .toList()
     }
 
+    // Copies over what an earlier run left and deletes nothing: until the new JSON is
+    // written, every file the previous one names must still exist (a run can fail in
+    // between, or keep the previous showcase). The task prunes the leftovers afterwards.
     override fun copySnapshots(snapshots: List<GrabbedSnapshot>, outputDir: File) {
         outputDir.mkdirs()
         logger.warn("Copying ${snapshots.size} snapshot(s) to ${outputDir.absolutePath}")

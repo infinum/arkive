@@ -26,7 +26,6 @@ import org.gradle.api.GradleException
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.FileTree
 import org.gradle.api.file.RegularFileProperty
-import org.gradle.api.tasks.CacheableTask
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.InputFiles
@@ -38,10 +37,21 @@ import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.SkipWhenEmpty
 import org.gradle.api.tasks.SourceTask
 import org.gradle.api.tasks.TaskAction
+import org.gradle.work.DisableCachingByDefault
 
 // Everything the action needs is captured as task properties at registration — the
 // action never touches `project`, so the task serializes under the configuration cache.
-@CacheableTask
+//
+// Never cached and never up-to-date (the latter wired at registration, ArkivePlugin
+// .addTaskWithVariant): the action has a side effect on its own inputs — snapshotRetention
+// deletes the goldens it consumed — that a skipped run silently drops. Re-recorded PNGs
+// are byte-identical whenever the rendering didn't change, so a skip was common: NONE then
+// left every consumed golden in src/. Its output isn't a pure function of its inputs
+// either (the keep-previous branch below returns the PREVIOUS output). The work is file
+// copies and one JSON file, so always running costs about what a cache restore would.
+@DisableCachingByDefault(
+    because = "Consumes its own inputs (snapshotRetention deletes goldens) and may keep its previous output",
+)
 internal abstract class GenerateShowcaseTask : SourceTask() {
 
     /** `<build>/generated/arkive/showcase`; set at registration. */
@@ -108,12 +118,6 @@ internal abstract class GenerateShowcaseTask : SourceTask() {
     @get:Internal
     abstract val stateFile: RegularFileProperty
 
-    init {
-        outputs.doNotCacheIf("incremental merge reads previous output") { task ->
-            (task as GenerateShowcaseTask).pendingFile.orNull?.asFile?.isFile == true
-        }
-    }
-
     // NOTE: the engine's record-task dependency is wired at registration (ArkivePlugin.
     // addTaskWithVariant). Never register listeners from this class's init — tasks can
     // be realized lazily from guarded contexts (e.g. findByName inside a projectsEvaluated
@@ -141,6 +145,10 @@ internal abstract class GenerateShowcaseTask : SourceTask() {
         // re-run where the recording task was up-to-date (nothing new recorded), the
         // golden directory is legitimately empty. Regenerating from zero snapshots would
         // overwrite a perfectly good showcase with an empty one; keep the previous output.
+        // This is meant for UP-TO-DATE only. A record run served FROM-CACHE without its PNGs
+        // would keep a showcase built from other code, so a run that records outside the
+        // test task's outputs never comes from the cache (ArkivePlugin
+        // .keepRecordRunsOutOfBuildCache); Paparazzi's cache restores its PNGs.
         val previousOutput = outputDir.resolve(ARKIVE_SHOWCASE_FILE_NAME)
         val uiTreeDir = buildDir.get().asFile.resolve(uiTreePath)
         val uiTreeGrabber = UiTreeGrabber(uiTreeDir)
@@ -187,7 +195,8 @@ internal abstract class GenerateShowcaseTask : SourceTask() {
             outputDir = outputDir,
             module = ArkiveModule(moduleName, merged.items, designFileKey.takeIf { it.isNotEmpty() }, skins),
         )
-        ShowcaseMerger.pruneUnreferenced(outputDir, merged.items)
+        // Last: until the new JSON is on disk, the files the previous one names must exist.
+        pruneUnreferenced(merged.items)
 
         logger.warn("Showcase written to ${previousOutput.absolutePath}")
         promoteState(merged, keptIds, reshotItems, outputDir, testRun)
@@ -302,8 +311,19 @@ internal abstract class GenerateShowcaseTask : SourceTask() {
         }
     }
 
-    // RELATIVE: cache keys must not embed machine-specific absolute paths, or the build
-    // cache can never hit across machines/checkouts.
+    private fun pruneUnreferenced(items: List<ShowcaseItem>) {
+        val undeletable = ShowcaseMerger.pruneUnreferenced(outputDirectory.get().asFile, items)
+        if (undeletable.isNotEmpty()) {
+            logger.warn(
+                "Arkive: couldn't delete ${undeletable.size} file(s) the showcase doesn't use " +
+                    "from ${outputDirectory.get().asFile.absolutePath}",
+            )
+        }
+    }
+
+    // The task never skips (see the class comment), so the fingerprint feeds no up-to-date
+    // check or cache key; the declared source still drives task dependencies and NO-SOURCE.
+    // RELATIVE keeps that fingerprint free of machine-specific absolute paths.
     @InputFiles
     @SkipWhenEmpty
     @PathSensitive(PathSensitivity.RELATIVE)

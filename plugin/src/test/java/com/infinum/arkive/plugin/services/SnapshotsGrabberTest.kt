@@ -40,18 +40,20 @@ class SnapshotsGrabberTest {
     }
 
     @Test
-    fun copyingTakesOnlyTheGivenSnapshotsAndReplacesExistingImages() {
+    fun copyingTakesOnlyTheGivenSnapshotsReplacesExistingImagesAndDeletesNothing() {
         val goldens = temp.newFolder("snapshots")
         golden(goldens, "com.infinum.arkive_ArkiveSnapshotTestGenerator_a.png", "new a")
         golden(goldens, "com.infinum.arkive_ArkiveSnapshotTestGenerator_b.png", "new b")
         val images = temp.newFolder("showcase", "images")
         golden(images, "com.infinum.arkive_ArkiveSnapshotTestGenerator_a.png", "old a")
         golden(images, "com.infinum.arkive_ArkiveSnapshotTestGenerator_b.png", "kept b")
+        golden(images, "com.infinum.arkive_ArkiveSnapshotTestGenerator_removed.png", "earlier run")
         val grabber = SnapshotsGrabberImpl(goldens, Logging.getLogger("test"))
 
         grabber.copySnapshots(grabber.findSnapshots(images).filter { it.sourceFile.name.endsWith("_a.png") }, images)
 
         assertEquals("new a", File(images, "com.infinum.arkive_ArkiveSnapshotTestGenerator_a.png").readText())
         assertEquals("kept b", File(images, "com.infinum.arkive_ArkiveSnapshotTestGenerator_b.png").readText())
+        assertEquals("earlier run", File(images, "com.infinum.arkive_ArkiveSnapshotTestGenerator_removed.png").readText())
     }
 }
