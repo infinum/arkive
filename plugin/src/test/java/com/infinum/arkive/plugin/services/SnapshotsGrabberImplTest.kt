@@ -21,7 +21,8 @@ class SnapshotsGrabberImplTest {
 
     @Test
     fun grabCopiesArkiveGoldensAndDeletesNothing() {
-        // Until the new showcase JSON is written, the previous one still needs its images.
+        // Until the new showcase JSON is written, the files the previous one names must exist;
+        // same-named ones may already hold the new image.
         val goldens = folder.newFolder("snapshots")
         File(goldens, "images").mkdirs()
         File(goldens, "images/$CARD").writeText("new")

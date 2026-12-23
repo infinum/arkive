@@ -43,8 +43,10 @@ internal class SnapshotsGrabberImpl(
             .toList()
 
         // Copies over what an earlier run left and deletes nothing: until the new JSON is
-        // written, the previous one still needs its images (a run can fail in between, or
-        // keep the previous showcase). pruneUnreferenced drops the leftovers afterwards.
+        // written, every file the previous one names must still exist (a run can fail in
+        // between, or keep the previous showcase). Only the files, not their content: a
+        // failed run can leave the previous JSON showing newer images of the same name.
+        // pruneUnreferenced drops the leftovers afterwards.
         outputDir.mkdirs()
 
         logger.warn("Copying ${originalSnapshots.size} snapshot(s) to ${outputDir.absolutePath}")

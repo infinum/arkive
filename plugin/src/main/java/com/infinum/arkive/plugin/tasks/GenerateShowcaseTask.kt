@@ -164,7 +164,7 @@ internal abstract class GenerateShowcaseTask : SourceTask() {
             outputDir = outputDirectory.get().asFile,
             module = ArkiveModule(moduleName, moduleItems, designFileKey.takeIf { it.isNotEmpty() }),
         )
-        // Last: until the new JSON is on disk, the previous one still needs its images.
+        // Last: until the new JSON is on disk, the files the previous one names must exist.
         pruneUnusedImages(snapshotsGrabber, moduleItems)
 
         logger.warn("Showcase written to ${previousOutput.absolutePath}")

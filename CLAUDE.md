@@ -440,10 +440,12 @@ Paparazzi a FROM-CACHE record run restores the PNGs and the showcase is right.
 `<root>/build/generated/arkive/showcase/<module>/` and copies the web template beside it.
 Neither level keeps leftovers. The grabber copies into the module's `images/` without
 deleting anything, and `pruneUnreferenced` deletes what the JSON doesn't use as the task's
-LAST step: a run that fails before the new JSON is written must leave the previous JSON
-with all its images. The prune covers images of earlier runs and fresh copies of unused
-goldens (the grab takes every Arkive golden, and under retention ALL a renamed or removed
-component's golden stays in the golden dir for good; only the output copy goes).
+LAST step: a run that fails before the new JSON is written must not leave the previous JSON
+naming missing images. That covers file names only: same-named images may already be the
+newer ones, which is accepted (the build fails visibly; no staging dir for it). The prune
+covers images of earlier runs and fresh copies of unused goldens (the grab takes every
+Arkive golden, and under retention ALL a renamed or removed component's golden stays in the
+golden dir for good; only the output copy goes).
 `UiTreeGrabber.copyReferenced` empties `uitree/`, and the aggregate deletes each
 `<module>/` before copying it. Before this, PNGs of renamed or removed components, or of
 the other engine, piled up in both and shipped.
