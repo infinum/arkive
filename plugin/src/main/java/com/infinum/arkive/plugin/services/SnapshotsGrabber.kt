@@ -13,6 +13,9 @@ internal data class GrabbedSnapshot(
 
 internal interface SnapshotsGrabber {
     fun grabSnapshots(outputDir: File): List<GrabbedSnapshot>
+
+    /** Deletes every file in [outputDir] not named in [referencedNames]; returns how many it deleted. */
+    fun pruneUnreferenced(outputDir: File, referencedNames: Set<String>): Int
 }
 
 // Only snapshots recorded by the generated Arkive test class are grabbed (and later
@@ -39,6 +42,11 @@ internal class SnapshotsGrabberImpl(
             }
             .toList()
 
+        // Copies over what an earlier run left and deletes nothing: until the new JSON is
+        // written, every file the previous one names must still exist (a run can fail in
+        // between, or keep the previous showcase). Only the files, not their content: a
+        // failed run can leave the previous JSON showing newer images of the same name.
+        // pruneUnreferenced drops the leftovers afterwards.
         outputDir.mkdirs()
 
         logger.warn("Copying ${originalSnapshots.size} snapshot(s) to ${outputDir.absolutePath}")
@@ -61,5 +69,25 @@ internal class SnapshotsGrabberImpl(
                 relativePath = "${outputDir.name}${File.separatorChar}${snapshot.name}",
             )
         }
+    }
+
+    // Two kinds of images would otherwise pile up and ship: those of earlier runs (renamed
+    // or removed components, the other engine's: Paparazzi names carry the test method,
+    // Roborazzi's don't), and fresh copies of goldens the showcase doesn't use. The grab
+    // takes every Arkive golden, and under snapshotRetention ALL a renamed or removed
+    // component's golden stays in the golden directory for good. Only the output copy goes:
+    // the golden directory is retention's business.
+    override fun pruneUnreferenced(outputDir: File, referencedNames: Set<String>): Int {
+        val (deleted, undeletable) = outputDir.listFiles()
+            ?.filter { it.isFile && it.name !in referencedNames }
+            .orEmpty()
+            .partition { it.delete() }
+        if (undeletable.isNotEmpty()) {
+            logger.warn(
+                "Arkive: couldn't delete ${undeletable.size} image(s) the showcase doesn't use " +
+                    "from ${outputDir.absolutePath}",
+            )
+        }
+        return deleted.size
     }
 }
