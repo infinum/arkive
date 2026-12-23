@@ -14,7 +14,7 @@ extension options used below.
 
 ## Step 1 — Resolve the version (never hardcode, never float)
 
-Fetch `https://repo1.maven.org/maven2/com/infinum/arkive/plugin/maven-metadata.xml` and
+Fetch `https://repo1.maven.org/maven2/com/infinum/arkive/arkive-plugin/maven-metadata.xml` and
 take the `<latest>` element. That concrete version is what goes in the build file.
 
 - **Never** write `latest.release` or a dynamic version into the consumer's build —
