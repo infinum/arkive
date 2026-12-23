@@ -225,5 +225,5 @@ directory afterwards:
   (e.g. `apply false` in the root build) is used as-is, any version; otherwise Arkive
   resolves its tested version from the project's repositories (needs `mavenCentral()`);
   if that fails, the error names the plugin line to add.
-- Latest published version: `https://repo1.maven.org/maven2/com/infinum/arkive/plugin/maven-metadata.xml`
+- Latest published version: `https://repo1.maven.org/maven2/com/infinum/arkive/arkive-plugin/maven-metadata.xml`
   (`<latest>` element). Always pin a concrete version in the consumer's build.

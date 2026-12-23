@@ -17,6 +17,15 @@ apply {
 // module. The JVM target serves plain Android/JVM consumers (Android resolves the jvm
 // variant); the rest exist so a commonMain dependency resolves on every consumer target.
 // All targets are annotation-only klibs (no cinterop), so they cross-compile on any host.
+//
+// The targets are exactly the ones Compose Multiplatform UI publishes (checked on
+// org.jetbrains.compose.ui:ui 1.11.1): an annotated preview in commonMain needs Compose UI
+// there, so a module using one can't declare any other target. Every target is its own
+// published artifact (20+ files per release against Infinum's shared Maven Central
+// quota, see maven-publish.gradle), so don't add one Compose UI doesn't support. A
+// consumer that still declares a dropped target (iosX64 on Compose <= 1.10, say) gets the
+// annotations in androidMain instead, with a warning. Keep PUBLISHED_NATIVE_TARGETS in
+// :plugin's AnnotationTargets.kt in sync with this list.
 kotlin {
     explicitApi()
     @OptIn(org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation::class)
@@ -41,20 +50,8 @@ kotlin {
     wasmJs { nodejs() }
 
     iosArm64()
-    iosX64()
     iosSimulatorArm64()
     macosArm64()
-    macosX64()
-    tvosArm64()
-    tvosX64()
-    tvosSimulatorArm64()
-    watchosArm32()
-    watchosArm64()
-    watchosX64()
-    watchosSimulatorArm64()
-    linuxX64()
-    linuxArm64()
-    mingwX64()
 
     // Publish with a Kotlin 2.2 language floor so JVM consumers on Kotlin 2.2 (the
     // lowest AGP 9 allows) can read the metadata. No coreLibrariesVersion here: the

@@ -20,8 +20,8 @@ https://github.com/user-attachments/assets/8134c6d3-88d0-4c5e-b7b4-badd36761f26
   should use Arkive 0.0.3.
 - **Kotlin 2.2.10 or newer** for plain Android/JVM consumers (AGP 9's own Kotlin
   floor). `@ArkiveComposable` in `commonMain` of a KMP module needs **Kotlin 2.3.21+**
-  — on older Kotlin the annotations wire into `androidMain` instead, and plain
-  `@Preview` in `commonMain` still works.
+  and only the targets Compose Multiplatform UI supports — otherwise the annotations
+  wire into `androidMain` instead, and plain `@Preview` in `commonMain` still works.
 - **Gradle JDK 17 or newer** with the Roborazzi engine; the Paparazzi engine needs a
   **JDK 21+** Gradle daemon (see [Engines](#engines)).
 - **KSP** applied to every module using Arkive.
@@ -166,6 +166,11 @@ Two constraints:
   with. On an older Kotlin the plugin wires the annotations into `androidMain` instead
   and logs it; plain `@Preview`s in `commonMain` are still collected, since they need
   no Arkive dependency.
+- The annotations are published for the targets Compose Multiplatform UI supports:
+  Android/JVM, `js`, `wasmJs`, `iosArm64`, `iosSimulatorArm64` and `macosArm64`. A
+  module that declares any other target (`iosX64` on Compose 1.10 or older, for
+  example) gets them in `androidMain` instead, with the same warning and the same
+  `@Preview` fallback.
 
 See [`sampleCmp`](sampleCmp) for a complete working module.
 

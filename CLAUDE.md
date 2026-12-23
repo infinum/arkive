@@ -57,8 +57,9 @@ theirs to move independently.
   `:plugin:test --tests 'ShowcaseGeneratorImplTest'`). Unit suites: composeUtils' uitree
   core (JSON, pruning, assembly, attribution, semantics mapping, interop, session) and
   `ArkiveShotConfigTest`, processor (`ComposeRunnerSpecTest`, `ComposeVariantSpecTest`,
-  `ModulePackagesTest`), testprocessor (`ViewHostTest`, `ShotConfigTest`),
-  metadata (`ShowcaseJsonCompatibilityTest`), plugin (`ShowcaseGeneratorImplTest`,
+  `ModulePackagesTest`, `PreviewCollectorTest`), testprocessor (`ViewHostTest`,
+  `ShotConfigTest`), metadata (`ShowcaseJsonCompatibilityTest`), plugin
+  (`ShowcaseGeneratorImplTest`, `AnnotationTargetsTest`,
   `UiTreeGrabberTest`)
 - Full sample pipeline (records every preview — hundreds of snapshots with variants on —
   and builds the site):
@@ -84,6 +85,18 @@ theirs to move independently.
   `~/.gradle/gradle.properties`. Signing only engages when a key is configured, so the
   CI bootstrap (`publishToMavenLocal`) works keyless. Published versions are immutable.
   There is no more `deployAll` and no OSSRH staging API dance.
+  **Central quota:** Infinum's org shares a monthly limit of 7 releases, 80 MB and 5,360
+  files (check central.sonatype.com/publishing/usage before releasing). 0.1.0 (~1,340
+  files) went over the old 1,000-file limit. Two things keep a release at ~260 files:
+  `maven-publish.gradle`'s `trimMavenCentralBundle` deletes the optional checksums
+  (`.sha256`/`.sha512` and the `.asc` checksums; Central only requires an `.asc` for
+  every file plus `.md5`/`.sha1` for every non-`.asc` file) from vanniktech's staging
+  repo (`build/publishing/mavenCentral`) before it gets zipped, and fails the build if
+  that folder moves; and `:annotations` publishes only 6 targets (see Compatibility
+  constraints). Every added target or publication costs ~20 files per release. Any
+  `publish…ToMavenCentralRepository` run with Central credentials configured uploads a
+  deployment at the end of the build; to inspect a bundle without using quota, run it
+  with none and open `build/publish/*.zip`.
 
 CI (`.github/workflows/quality_checks.yml`) runs the same bootstrap-then-build flow
 (detekt, the module builds, the samples' `generateWebShowcase`); a separate workflow,
@@ -184,8 +197,16 @@ against the same Arkive version, so cross-version binary drift can't reach consu
   Consumers commonly pin their Gradle JDK to 17 (Studio sync runs the plugin in that
   daemon) — never raise this floor, and never leave jvmTarget implicit: Kotlin silently
   follows whatever JDK runs the deploy.
-- `:annotations` publishes a **full KMP target matrix** (jvm serves plain-Android
-  consumers; the rest exist so a `commonMain` dependency resolves everywhere). Apple
+- `:annotations` publishes **exactly the targets Compose Multiplatform UI publishes**:
+  jvm, js, wasmJs, iosArm64, iosSimulatorArm64, macosArm64 (checked on
+  `org.jetbrains.compose.ui:ui` 1.11.1). jvm serves plain-Android consumers; the rest
+  exist so a `commonMain` dependency resolves on every target a module with an annotated
+  common preview can have (it depends on Compose UI there, so it can't have others).
+  The tvOS/watchOS/Linux/mingw and x64 Apple targets were dropped (Productive 2310) to stay
+  within the Central quota (see Commands); don't add a target Compose UI doesn't
+  support. `PUBLISHED_NATIVE_TARGETS` in `:plugin`'s `AnnotationTargets.kt` must list
+  the same native targets: a consumer declaring any other target gets the annotations in
+  androidMain instead, with a warning (see "klib forward-compatibility"). Apple
   targets are built on a macOS host — deploys run from macOS; the Linux CI bootstrap
   skips them, and the samples only need the jvm artifact.
   Dokka javadoc cannot render KMP modules, so `:annotations` doesn't apply `dokka.gradle`
@@ -340,9 +361,9 @@ Selection, by priority:
 Modules and how they compose at a consumer's build time:
 
 - **annotations** — `@ArkiveComposable` / `@ArkiveView` (SOURCE retention; on the consumer's
-  compile classpath). Multiplatform: sources in `commonMain`, published for a broad KMP
-  target matrix (jvm, js, wasmJs, Apple, linux, mingw) so KMP consumers can annotate
-  common previews.
+  compile classpath). Multiplatform: sources in `commonMain`, published for the Compose
+  Multiplatform UI targets (jvm, js, wasmJs, iosArm64, iosSimulatorArm64, macosArm64) so
+  KMP consumers can annotate common previews.
 - **processor** (KSP; `kspDebug` on plain android — per-adapter configuration names under
   "Consumer adapters") — collectors
   (`ArkiveComposableCollector`, `PreviewCollector` for plain `@Preview`s, `ArkiveViewCollector`)
@@ -448,7 +469,11 @@ repo's Kotlin and are NOT readable by consumers on older Kotlin — merely being
 commonMain classpath breaks their iOS/js compiles. `wireAnnotationsWhereConsumable`
 compares the consumer's KGP version against `ArkiveVersion.builtWithKotlin` (stamped into
 arkive.properties) and wires annotations into commonMain only when safe, androidMain
-otherwise (warned). Plain `@Preview` in commonMain needs no dependency and always works.
+otherwise (warned). It also falls back to androidMain (warned) when the consumer declares
+a Kotlin target the annotations aren't published for (`targetsWithoutAnnotations`:
+matched by platform type and konan target, read reflectively), since a commonMain
+dependency must resolve for every target. Targets it can't read keep commonMain. Plain
+`@Preview` in commonMain needs no dependency and always works.
 
 `GenerateShowcaseTask.setSource` must stay narrow (snapshots dir + KSP resources dir) —
 declaring the project dir makes every unrelated task output an undeclared input, which

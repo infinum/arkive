@@ -24,7 +24,7 @@ internal class PreviewCollector(
                 ComposeHolder(
                     function = it,
                     functionName = it.simpleName.getShortName(),
-                    name = previewAnnotation.getStringArgument("name").orEmpty(),
+                    name = previewAnnotation.getStringArgument("name").orEmpty().ifEmpty { it.simpleName.getShortName() },
                     group = previewAnnotation.getStringArgument("group").orEmpty(),
                     skip = false,
                     tags = listOf(TAG_COMPOSABLE),
