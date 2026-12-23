@@ -157,7 +157,6 @@ internal abstract class GenerateShowcaseTask : SourceTask() {
             )
         }
 
-        pruneUnusedImages(snapshotsGrabber, moduleItems)
         val pairedTrees = uiTreeGrabber.copyReferenced(moduleItems, uiTrees, outputDirectory.get().asFile)
         logger.info("Arkive: paired $pairedTrees ui tree(s) with the showcase")
         applyRetention(grabbed, moduleItems)
@@ -165,6 +164,8 @@ internal abstract class GenerateShowcaseTask : SourceTask() {
             outputDir = outputDirectory.get().asFile,
             module = ArkiveModule(moduleName, moduleItems, designFileKey.takeIf { it.isNotEmpty() }),
         )
+        // Last: until the new JSON is on disk, the previous one still needs its images.
+        pruneUnusedImages(snapshotsGrabber, moduleItems)
 
         logger.warn("Showcase written to ${previousOutput.absolutePath}")
     }
@@ -194,9 +195,8 @@ internal abstract class GenerateShowcaseTask : SourceTask() {
     }
 
     /**
-     * Keeps only the copied images the showcase references (base shots and variants, by
-     * file name). Orphaned goldens of renamed or removed components are grabbed too; see
-     * [SnapshotsGrabber.pruneUnreferenced].
+     * Keeps only the images the showcase references (base shots and variants, by file name);
+     * see [SnapshotsGrabber.pruneUnreferenced] for what else ends up in the directory.
      */
     private fun pruneUnusedImages(grabber: SnapshotsGrabber, items: List<ShowcaseItem>) {
         val referenced = items
@@ -205,7 +205,7 @@ internal abstract class GenerateShowcaseTask : SourceTask() {
             .toSet()
         val pruned = grabber.pruneUnreferenced(outputDirectory.get().dir(IMAGES_OUTPUT_PATH).asFile, referenced)
         if (pruned > 0) {
-            logger.info("Arkive: dropped $pruned copied snapshot(s) the showcase doesn't use")
+            logger.info("Arkive: dropped $pruned image(s) the showcase doesn't use")
         }
     }
 

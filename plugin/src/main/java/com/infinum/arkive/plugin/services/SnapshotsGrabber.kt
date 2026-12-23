@@ -14,7 +14,7 @@ internal data class GrabbedSnapshot(
 internal interface SnapshotsGrabber {
     fun grabSnapshots(outputDir: File): List<GrabbedSnapshot>
 
-    /** Deletes every file in [outputDir] not named in [referencedNames]; returns how many. */
+    /** Deletes every file in [outputDir] not named in [referencedNames]; returns how many it deleted. */
     fun pruneUnreferenced(outputDir: File, referencedNames: Set<String>): Int
 }
 
@@ -42,15 +42,9 @@ internal class SnapshotsGrabberImpl(
             }
             .toList()
 
-        // The output is rebuilt from this run's snapshots, so images of earlier runs (renamed
-        // or removed components, the other engine's: Paparazzi names carry the test method,
-        // Roborazzi's don't) can't pile up and ship. Goldens the showcase doesn't use are
-        // still copied here; pruneUnreferenced drops them once the JSON exists. With nothing
-        // to copy, the keep-previous fallback (GenerateShowcaseTask) still needs the
-        // previous images.
-        if (originalSnapshots.isNotEmpty()) {
-            outputDir.deleteRecursively()
-        }
+        // Copies over what an earlier run left and deletes nothing: until the new JSON is
+        // written, the previous one still needs its images (a run can fail in between, or
+        // keep the previous showcase). pruneUnreferenced drops the leftovers afterwards.
         outputDir.mkdirs()
 
         logger.warn("Copying ${originalSnapshots.size} snapshot(s) to ${outputDir.absolutePath}")
@@ -75,15 +69,23 @@ internal class SnapshotsGrabberImpl(
         }
     }
 
-    // The grab copies every Arkive golden, but the showcase only uses those of components
-    // that still exist. Under snapshotRetention ALL, the golden of a renamed or removed
-    // component stays in the golden directory for good and would ship with every showcase.
-    // Only the output copy goes: the golden directory is retention's business.
+    // Two kinds of images would otherwise pile up and ship: those of earlier runs (renamed
+    // or removed components, the other engine's: Paparazzi names carry the test method,
+    // Roborazzi's don't), and fresh copies of goldens the showcase doesn't use. The grab
+    // takes every Arkive golden, and under snapshotRetention ALL a renamed or removed
+    // component's golden stays in the golden directory for good. Only the output copy goes:
+    // the golden directory is retention's business.
     override fun pruneUnreferenced(outputDir: File, referencedNames: Set<String>): Int {
-        val unreferenced = outputDir.listFiles()
+        val (deleted, undeletable) = outputDir.listFiles()
             ?.filter { it.isFile && it.name !in referencedNames }
             .orEmpty()
-        unreferenced.forEach { it.delete() }
-        return unreferenced.size
+            .partition { it.delete() }
+        if (undeletable.isNotEmpty()) {
+            logger.warn(
+                "Arkive: couldn't delete ${undeletable.size} image(s) the showcase doesn't use " +
+                    "from ${outputDir.absolutePath}",
+            )
+        }
+        return deleted.size
     }
 }
