@@ -31,6 +31,7 @@ internal object UiTreeJson {
         "id" to id,
         "density" to RawNumber(formatNumber(density, DENSITY_DECIMALS)),
         "size" to listOf(width, height),
+        "files" to files.sorted().ifEmpty { null },
         "root" to root.toJsonMap(),
     )
 

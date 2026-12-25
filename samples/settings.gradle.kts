@@ -28,3 +28,4 @@ rootProject.name = "arkive-samples"
 
 include(":sample")
 include(":sampleCmp")
+include(":sampleLib")

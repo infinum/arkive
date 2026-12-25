@@ -20,16 +20,13 @@ internal class UiTreeGrabber(private val uiTreeDir: File) {
     fun relativePaths(available: Map<String, File>): Map<String, String> =
         available.mapValues { (_, file) -> "$OUTPUT_DIR/${file.name}" }
 
-    /** Replaces `<showcaseDir>/uitree/` with exactly the trees [items] reference; returns how many. */
+    /** Copies the trees [items] reference into `<showcaseDir>/uitree/`; returns how many. */
     fun copyReferenced(items: List<ShowcaseItem>, available: Map<String, File>, showcaseDir: File): Int {
         val referenced = items
             .flatMap { item -> listOf(item.uiTreePath) + item.variants.map { it.uiTreePath } }
             .filterNotNull()
             .toSet()
-        val outputDir = showcaseDir.resolve(OUTPUT_DIR).apply {
-            deleteRecursively()
-            mkdirs()
-        }
+        val outputDir = showcaseDir.resolve(OUTPUT_DIR).apply { mkdirs() }
         val byPath = available.values.associateBy { "$OUTPUT_DIR/${it.name}" }
         referenced.forEach { path ->
             byPath[path]?.copyTo(outputDir.resolve(path.substringAfter('/')), overwrite = true)

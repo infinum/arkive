@@ -16,6 +16,7 @@ arkive {
     designFileKey.set("fileKey")
     previewThemes.put("forest", "com.infinum.arkive.sample.theme.PeakTheme(brand = com.infinum.arkive.sample.theme.PeakBrand.Forest)")
     previewThemes.put("sunset", "com.infinum.arkive.sample.theme.PeakTheme(brand = com.infinum.arkive.sample.theme.PeakBrand.Sunset)")
+    incrementalRecording.set(true)
     engine(Roborazzi)
 
 }
@@ -81,4 +82,5 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.bundles.compose)
     implementation(libs.compose.material.icons.core)
+    implementation(project(":sampleLib"))
 }

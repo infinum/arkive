@@ -12,6 +12,7 @@ public class com/infinum/arkive/plugin/extensions/ArkiveExtension {
 	public final fun getDesignFileKey ()Lorg/gradle/api/provider/Property;
 	public final fun getEnablePreviewParameters ()Lorg/gradle/api/provider/Property;
 	public final fun getEnableVariants ()Lorg/gradle/api/provider/Property;
+	public final fun getIncrementalRecording ()Lorg/gradle/api/provider/Property;
 	public final fun getMultiModuleVariant ()Lorg/gradle/api/provider/Property;
 	public final fun getPaparazzi ()Lcom/infinum/arkive/plugin/extensions/PaparazziSelector;
 	public final fun getPreviewTheme ()Lorg/gradle/api/provider/Property;

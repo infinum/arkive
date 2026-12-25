@@ -124,8 +124,18 @@ class UiTreeJsonTest {
 
         assertFalse(json, json.contains("children"))
         assertFalse(json, json.contains("callers"))
+        assertFalse(json, json.contains("\"files\""))
         assertFalse(json, json.contains("null"))
         assertTrue(json, json.contains("\"bounds\": [0, 0, 10, 10]"))
+    }
+
+    @Test
+    fun writesFilesSorted() {
+        val tree = UiTree("x", 1f, 10f, 10f, UiTreeNode(bounds = UiBounds(0f, 0f, 10f, 10f)), files = listOf("B.kt", "A.kt"))
+
+        val json = UiTreeJson.write(tree)
+
+        assertTrue(json, json.contains("\"files\": [\"A.kt\", \"B.kt\"]"))
     }
 
     @Test

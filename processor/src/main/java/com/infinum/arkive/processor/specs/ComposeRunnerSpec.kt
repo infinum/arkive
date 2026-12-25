@@ -66,6 +66,7 @@ internal class ComposeRunnerSpec(
         // aggregate report. Render crashes stay skip-logged in both modes: a preview that
         // never recorded has no golden, so verify must not fail on it.
         return CodeBlock.builder().apply {
+            beginControlFlow("if ($IS_VERIFY_RUN_PROPERTY || !%T.isSkipped(%S))", SHOT_SELECTION, holder.functionId)
             beginControlFlow("try")
             addStatement("%M($CAPTURING_RUNNER)", functionRunner)
             nextControlFlow("catch (e: %T)", ClassName(KOTLIN_PACKAGE, "AssertionError"))
@@ -85,6 +86,7 @@ internal class ComposeRunnerSpec(
                 "println(%S + (e.message ?: e.toString()))",
                 "Arkive: skipping component ${holder.functionId}$wrapperSuffix, snapshot failed: ",
             )
+            endControlFlow()
             endControlFlow()
         }.build()
     }
@@ -177,6 +179,7 @@ internal class ComposeRunnerSpec(
         private const val VERIFY_FAILURES_PROPERTY = "verifyFailures"
         private const val CAPTURING_RUNNER = "capturingRunner"
         private const val APP_PACKAGES_PROPERTY = "appPackages"
+        private val SHOT_SELECTION = ClassName("com.infinum.arkive.composeutils", "ArkiveShotSelection")
         private val UI_TREE_CAPTURE = MemberName("com.infinum.arkive.composeutils.uitree", "ArkiveUiTreeCapture")
     }
 }

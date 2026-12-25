@@ -7,6 +7,7 @@ import com.infinum.arkive.plugin.extensions.ArkiveExtension
 import com.infinum.arkive.plugin.extensions.ArkiveExtension.Companion.ENABLE_PREVIEW_PARAMETERS
 import com.infinum.arkive.plugin.extensions.ArkiveExtension.Companion.ENABLE_VARIANTS
 import com.infinum.arkive.plugin.extensions.SnapshotRetention
+import com.infinum.arkive.plugin.incremental.IncrementalWiring
 import com.infinum.arkive.plugin.tasks.GenerateShowcaseTask
 import com.infinum.arkive.plugin.tasks.GenerateWebShowcaseTask
 import com.infinum.arkive.plugin.uitree.UiTreeWiring
@@ -87,8 +88,17 @@ public class ArkivePlugin : Plugin<Project> {
             engine.wireTestDependencies(project, adapter.testImplementationConfigurationName)
             engine.configureTestTasks(project, adapter.snapshotsPath())
         }
+        IncrementalWiring.orderAfterFingerprints(project)
+        val variants = mutableListOf<String>()
         adapter.onVariants { variant ->
+            variants += variant
             addTaskWithVariant(project, adapter, selection, variant)
+        }
+        project.gradle.taskGraph.whenReady { graph ->
+            val showcaseVariants = variants.filter { variant ->
+                graph.hasTask(project.absoluteProjectPath(showcaseTaskName(variant)))
+            }
+            IncrementalWiring.applyToGraph(project, adapter, graph, showcaseVariants)
         }
     }
 
@@ -179,6 +189,12 @@ public class ArkivePlugin : Plugin<Project> {
             val arkiveExtension = extensions.getByType(ArkiveExtension::class.java)
             UiTreeWiring.forwardToTests(project, adapter, variant, arkiveExtension.uiTree)
             keepRecordRunsOutOfBuildCache(project, adapter, selection, variant)
+            val selectShots = IncrementalWiring.registerSelectTask(
+                project,
+                adapter,
+                variant,
+                provider { selection.engine.engineName },
+            )
             tasks.register(
                 showcaseTaskName(variant),
                 GenerateShowcaseTask::class.java,
@@ -205,6 +221,10 @@ public class ArkivePlugin : Plugin<Project> {
                 // Task configuration runs at realization, after the script body — the
                 // selection is final by then.
                 task.dependsOn(selection.engine.recordTaskName(adapter, variant))
+                task.dependsOn(selectShots)
+                task.skipFile.set(selectShots.flatMap { it.skipFile })
+                task.pendingFile.set(selectShots.flatMap { it.pendingFile })
+                task.stateFile.set(selectShots.flatMap { it.stateFile })
                 // Only what the task actually reads. Declaring a broader tree (e.g. the
                 // project dir) makes every unrelated task's output an undeclared input,
                 // which strict Gradle validation rejects when they share an invocation.
